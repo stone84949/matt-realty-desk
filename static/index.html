@@ -1,13 +1,20 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Matt Realty Desk</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/command-center.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/command-center.css">
 </head>
 <body>
   <aside class="sidebar">
-    <div class="brand"><img src="/favicon.svg" alt=""><div><strong>Matt Realty</strong><span>Relationship Command</span></div></div>
+    <div class="brand">
+      <img src="/favicon.svg" alt="">
+      <div><strong>Matt Realty</strong><span>Relationship Command</span></div>
+    </div>
     <nav aria-label="Main navigation">
       <button class="nav active" data-view="today">⌂ <span>Today</span></button>
       <button class="nav" data-view="command" aria-label="Command Center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 19V9m8 10V4m8 15v-7"/></svg><span>Command Center</span></button>
@@ -17,54 +24,331 @@
       <button class="nav" data-view="assistant">✦ <span>Assistant</span></button>
       <button class="nav" data-view="help">? <span>Help</span></button>
     </nav>
-    <div class="sidebar-foot"><span class="system-label">LOCAL SYSTEM</span><div class="privacy"><span class="dot"></span> Private on this Dell</div></div>
+    <div class="sidebar-foot">
+      <span class="system-label">PRIVATE CRM</span>
+      <div class="privacy"><span class="dot"></span> Private workspace</div>
+    </div>
   </aside>
+
   <main>
-    <header><div><p class="eyebrow" id="dateLabel"></p><h1 id="pageTitle">Today</h1></div><div class="header-actions"><span class="status-chip"><i></i> Ready</span><button class="primary" id="addContactTop">+ Add contact</button></div></header>
+    <header>
+      <div>
+        <p class="eyebrow" id="dateLabel"></p>
+        <h1 id="pageTitle">Today</h1>
+      </div>
+      <div class="header-actions">
+        <span class="status-chip"><i></i> Ready</span>
+        <button class="ghost" id="quickLeadTop" type="button">+ Quick lead</button>
+        <button class="primary" id="addContactTop" type="button">+ Add contact</button>
+      </div>
+    </header>
     <div id="notice" role="status" aria-live="polite"></div>
 
     <section class="view active" id="todayView">
-      <div class="mission-strip"><div><span class="mission-kicker">YOUR RELATIONSHIP DESK</span><strong>Who should I contact today?</strong><p id="deskTimezone" class="muted"></p></div></div>
-      <div class="stats">
-        <article data-signal="teal"><span>People</span><strong id="statContacts">—</strong><small>Current contacts</small></article><article data-signal="violet"><span>Active clients</span><strong id="statActive">—</strong><small>Active or under contract</small></article><article data-signal="gold"><span>Due today</span><strong id="statDue">—</strong><small>Follow-ups and reminders</small></article><article data-signal="rose"><span>Overdue</span><strong id="statFollowups">—</strong><small>Follow-ups and reminders</small></article>
+      <div class="mission-strip">
+        <div>
+          <span class="mission-kicker">YOUR RELATIONSHIP DESK</span>
+          <strong>Who should I contact today?</strong>
+          <p id="deskTimezone" class="muted"></p>
+        </div>
       </div>
-      <div class="section-actions"><p>Open a person, add a note, or complete a reminder.</p><button class="primary" id="quickTask">+ Add a reminder</button></div>
+
+      <div class="stats">
+        <article data-signal="teal" data-stat-jump="contacts" tabindex="0" role="button" aria-label="View all current contacts">
+          <span>People</span>
+          <strong id="statContacts">—</strong>
+          <small>Current contacts</small>
+        </article>
+        <article data-signal="violet" data-stat-jump="active" tabindex="0" role="button" aria-label="View active clients">
+          <span>Active clients</span>
+          <strong id="statActive">—</strong>
+          <small>Active or under contract</small>
+        </article>
+        <article data-signal="gold" data-stat-jump="due" tabindex="0" role="button" aria-label="Jump to follow-ups due today">
+          <span>Due today</span>
+          <strong id="statDue">—</strong>
+          <small>Follow-ups and reminders</small>
+        </article>
+        <article data-signal="rose" data-stat-jump="overdue" tabindex="0" role="button" aria-label="Jump to overdue follow-ups">
+          <span>Overdue</span>
+          <strong id="statFollowups">—</strong>
+          <small>Follow-ups and reminders</small>
+        </article>
+      </div>
+
+      <div class="section-actions">
+        <p>Open a person, log a call or note, or reschedule a reminder in one click.</p>
+        <div class="action-group">
+          <button class="ghost" id="quickLeadToday" type="button">+ Quick lead</button>
+          <button class="primary" id="quickTask" type="button">+ Add a reminder</button>
+        </div>
+      </div>
+
       <div class="grid two">
-        <section class="panel"><h2>Due today</h2><div id="todayTasks" class="list" aria-live="polite">Loading reminders…</div></section>
-        <section class="panel"><h2>Overdue</h2><div id="overdueTasks" class="list">Loading reminders…</div></section>
-        <section class="panel"><h2>Next seven days</h2><div id="upcomingTasks" class="list">Loading reminders…</div></section>
-        <section class="panel"><h2>Recent contacts</h2><p class="muted">Most recently updated saved contacts.</p><div id="recentContacts" class="list">Loading contacts…</div><button class="ghost" id="quickContact">+ Add a contact</button></section>
-        <section class="panel"><h2>Drafts to review</h2><div id="todayCampaigns" class="list">Loading drafts…</div></section>
-        <section class="panel" id="unscheduledPanel" hidden><h2>No date chosen</h2><div id="unscheduledTasks" class="list"></div></section>
+        <section class="panel" id="todayTasksPanel">
+          <h2>Due today</h2>
+          <div id="todayTasks" class="list" aria-live="polite">Loading reminders…</div>
+        </section>
+        <section class="panel" id="overdueTasksPanel">
+          <h2>Overdue</h2>
+          <div id="overdueTasks" class="list">Loading reminders…</div>
+        </section>
+        <section class="panel">
+          <h2>Next seven days</h2>
+          <div id="upcomingTasks" class="list">Loading reminders…</div>
+        </section>
+        <section class="panel" id="occasionsPanel">
+          <h2>Upcoming occasions</h2>
+          <p class="muted">Birthdays and home anniversaries in the next 30 days.</p>
+          <div id="upcomingOccasions" class="list">Loading occasions…</div>
+        </section>
+        <section class="panel">
+          <h2>Recent contacts</h2>
+          <p class="muted">Most recently updated saved contacts.</p>
+          <div id="recentContacts" class="list">Loading contacts…</div>
+          <button class="ghost" id="quickContact" type="button">+ Add a contact</button>
+        </section>
+        <section class="panel">
+          <h2>Drafts to review</h2>
+          <div id="todayCampaigns" class="list">Loading drafts…</div>
+        </section>
+        <section class="panel" id="unscheduledPanel" hidden>
+          <h2>No date chosen</h2>
+          <div id="unscheduledTasks" class="list"></div>
+        </section>
       </div>
     </section>
 
-    <section class="view" id="contactsView"><div class="toolbar"><input id="contactSearch" type="search" placeholder="Search by name, phone, email, or address"><select id="contactStatus" aria-label="Contact list"><option value="0">Current contacts</option><option value="1">Deleted contacts</option></select><select id="typeFilter" aria-label="Filter by relationship type"><option value="">All relationship types</option><option>Prospect</option><option>Buyer</option><option>Seller</option><option>Past Client</option><option>Referral Partner</option><option>Vendor</option></select><select id="stageFilter" aria-label="Filter by stage"><option value="">All stages</option><option>New</option><option>Nurturing</option><option>Active</option><option>Under Contract</option><option>Closed</option><option>Inactive</option></select><button class="ghost" id="importContacts">Import contacts</button><a class="button ghost" href="/api/export/contacts.csv">Export CSV</a></div><div class="panel table-wrap"><table><thead><tr><th>Name</th><th>Stage</th><th>Type</th><th>Address</th><th>Next follow-up</th><th>Phone / email</th><th>Actions</th></tr></thead><tbody id="contactRows"></tbody></table><div id="contactsEmpty" class="empty">No contacts yet. Add the first real person when Matt is ready.</div></div></section>
+    <section class="view" id="contactsView">
+      <div class="toolbar">
+        <input id="contactSearch" type="search" placeholder="Search name, phone, email, or address (press /)">
+        <select id="contactStatus" aria-label="Contact list">
+          <option value="0">Current contacts</option>
+          <option value="1">Deleted contacts</option>
+        </select>
+        <select id="typeFilter" aria-label="Filter by relationship type">
+          <option value="">All relationship types</option>
+          <option>Prospect</option>
+          <option>Buyer</option>
+          <option>Seller</option>
+          <option>Past Client</option>
+          <option>Referral Partner</option>
+          <option>Vendor</option>
+        </select>
+        <select id="stageFilter" aria-label="Filter by stage">
+          <option value="">All stages</option>
+          <option>New</option>
+          <option>Nurturing</option>
+          <option>Active</option>
+          <option>Under Contract</option>
+          <option>Closed</option>
+          <option>Inactive</option>
+        </select>
+        <select id="ageFilter" aria-label="Filter by time since last contact">
+          <option value="">Any quiet time</option>
+          <option value="30">30+ days quiet</option>
+          <option value="60">60+ days quiet</option>
+          <option value="90">90+ days quiet</option>
+        </select>
+        <select id="sortFilter" aria-label="Sort contacts">
+          <option value="updated">Recently updated</option>
+          <option value="name">Name A–Z</option>
+          <option value="followup">Next follow-up</option>
+          <option value="quiet">Longest quiet</option>
+        </select>
+        <button class="ghost" id="importContacts" type="button">Import</button>
+        <a class="button ghost" href="/api/export/contacts.csv">Export CSV</a>
+      </div>
 
-    <section class="view" id="followupsView"><div class="section-actions"><p>Calls, notes, and reminders in one short list.</p><button class="primary" id="addTask">+ Add reminder</button></div><div id="taskList" class="panel list empty">No open reminders.</div></section>
+      <div class="contacts-meta">
+        <span id="contactsCount" class="muted" role="status" aria-live="polite">Loading contacts…</span>
+        <button type="button" class="link" id="clearContactFilters" hidden>Clear filters</button>
+      </div>
 
-    <section class="view" id="campaignsView"><div class="safety">Campaigns stay as drafts here. Nothing is sent automatically.</div><div class="section-actions"><p>Prepare newsletters, check-ins, email lists, or postal mailers.</p><button class="primary" id="addCampaign">+ New draft</button></div><div id="campaignList" class="cards"></div></section>
+      <div class="panel table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Stage</th>
+              <th>Type</th>
+              <th>Last contact</th>
+              <th>Next follow-up</th>
+              <th>Phone / email</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="contactRows"></tbody>
+        </table>
+        <div id="contactsEmpty" class="empty">No contacts yet. Add the first real person when Matt is ready.</div>
+        <div id="contactsPager" class="contacts-pager" hidden>
+          <button type="button" class="ghost" id="contactsShowMore">Show 50 more</button>
+          <button type="button" class="link" id="contactsShowAll">Show all</button>
+        </div>
+      </div>
+    </section>
 
-    <section class="view" id="assistantView"><div class="grid assistant-grid"><section class="panel"><p class="eyebrow">Private local voice + local Qwen</p><h2>Choose who you want to talk with</h2><div class="assistant-modes" role="radiogroup" aria-label="Assistant mode"><button type="button" data-assistant-mode="general" role="radio"><strong>General Assistant</strong><span>Discuss ideas and plan work</span></button><button type="button" data-assistant-mode="coach" role="radio"><strong>Follow-up Coach</strong><span>Prepare calls and next steps</span></button><button type="button" data-assistant-mode="marketing" role="radio"><strong>Marketing Writer</strong><span>Draft messages and campaigns</span></button><button type="button" data-assistant-mode="crm" role="radio"><strong>CRM Actions</strong><span>Find, add, and schedule safely</span></button></div><p class="mode-note muted" id="assistantModeNote">Talk through ideas and plans with the stronger local discussion model.</p><form id="assistantForm"><textarea id="assistantPrompt" rows="6" placeholder="Ask a question or talk through an idea."></textarea><div class="assistant-actions"><button class="voice-button" id="voiceCommand" type="button" aria-pressed="false">🎙 Speak to General Assistant</button><button class="primary" id="assistantSubmit" type="submit">Ask General Assistant</button></div><label class="speech-toggle"><input id="speakReplies" type="checkbox" checked> <span>🔊 Read answers aloud</span></label><span class="voice-status muted" id="voiceStatus" role="status" aria-live="polite">Ready. Hold to talk, or tap once to start.</span></form><div class="command-examples"><button type="button" data-command-example="Help me plan my priorities for today">Plan my day</button><button type="button" data-command-example="How should I follow up with a buyer who has gone quiet?">Coach a follow-up</button><button type="button" data-command-example="Draft a friendly follow-up text for a buyer I met at an open house">Draft a message</button></div></section><section class="panel response"><div class="response-head"><p class="eyebrow">Conversation and review</p><button type="button" class="link" id="newAssistantConversation">New conversation</button></div><div id="assistantAnswer">Choose an assistant, then speak or type. CRM changes appear here for confirmation before anything is saved.</div></section></div></section>
+    <section class="view" id="followupsView">
+      <div class="section-actions">
+        <p>Calls, notes, and reminders in one short list.</p>
+        <button class="primary" id="addTask" type="button">+ Add reminder</button>
+      </div>
+      <div id="taskList" class="panel list empty">No open reminders.</div>
+    </section>
+
+    <section class="view" id="campaignsView">
+      <div class="safety">Campaigns stay as drafts here. Nothing is sent automatically.</div>
+      <div class="section-actions">
+        <p>Prepare newsletters, check-ins, email lists, or postal mailers.</p>
+        <button class="primary" id="addCampaign" type="button">+ New draft</button>
+      </div>
+      <div id="campaignList" class="cards"></div>
+    </section>
+
+    <section class="view" id="assistantView">
+      <div class="grid assistant-grid">
+        <section class="panel">
+          <p class="eyebrow">Private local voice + local Qwen</p>
+          <h2>Choose who you want to talk with</h2>
+          <div class="assistant-modes" role="radiogroup" aria-label="Assistant mode">
+            <button type="button" data-assistant-mode="general" role="radio"><strong>General Assistant</strong><span>Discuss ideas and plan work</span></button>
+            <button type="button" data-assistant-mode="coach" role="radio"><strong>Follow-up Coach</strong><span>Prepare calls and next steps</span></button>
+            <button type="button" data-assistant-mode="marketing" role="radio"><strong>Marketing Writer</strong><span>Draft messages and campaigns</span></button>
+            <button type="button" data-assistant-mode="crm" role="radio"><strong>CRM Actions</strong><span>Find, add, and schedule safely</span></button>
+          </div>
+          <p class="mode-note muted" id="assistantModeNote">Talk through ideas and plans with the stronger local discussion model.</p>
+          <form id="assistantForm">
+            <textarea id="assistantPrompt" rows="6" placeholder="Ask a question or talk through an idea."></textarea>
+            <div class="assistant-actions">
+              <button class="voice-button" id="voiceCommand" type="button" aria-pressed="false">🎙 Speak to General Assistant</button>
+              <button class="primary" id="assistantSubmit" type="submit">Ask General Assistant</button>
+            </div>
+            <label class="speech-toggle"><input id="speakReplies" type="checkbox" checked> <span>🔊 Read answers aloud</span></label>
+            <span class="voice-status muted" id="voiceStatus" role="status" aria-live="polite">Ready. Hold to talk, or tap once to start.</span>
+          </form>
+          <div class="command-examples">
+            <button type="button" data-command-example="Help me plan my priorities for today">Plan my day</button>
+            <button type="button" data-command-example="How should I follow up with a buyer who has gone quiet?">Coach a follow-up</button>
+            <button type="button" data-command-example="Draft a friendly follow-up text for a buyer I met at an open house">Draft a message</button>
+          </div>
+        </section>
+        <section class="panel response">
+          <div class="response-head">
+            <p class="eyebrow">Conversation and review</p>
+            <button type="button" class="link" id="newAssistantConversation">New conversation</button>
+          </div>
+          <div id="assistantAnswer">Choose an assistant, then speak or type. CRM changes appear here for confirmation before anything is saved.</div>
+        </section>
+      </div>
+    </section>
 
     <section class="view" id="commandView" aria-label="Command Center"><p>Loading Command Center…</p></section>
-    <section class="view" id="helpView"><div class="grid two">
-      <section class="panel"><p class="eyebrow">Five-minute guide</p><h2>Quick walkthrough</h2><p class="muted">See the Today screen, daily routine, voice shortcuts, imports, and safe assistant use.</p><a class="button primary" href="/quick-start.html">Open quick walkthrough</a></section>
-      <section class="panel local-only"><p class="eyebrow">Computer additions</p><h2>Helpful Omarchy plugins</h2><p class="muted">Review the four additions chosen for this HP, plus the options we are saving for later.</p><a class="button ghost" href="/plugin-guide.html">Review plugins</a></section>
-      <section class="panel local-only"><h2>Voice controls</h2><p class="muted">For assistant actions, open Assistant and use “Speak to assistant.” It transcribes and runs the request automatically.</p><dl><dt>Speak to assistant</dt><dd>Integrated CRM voice command</dd><dt>Super + H</dt><dd>General dictation into any text box</dd><dt>F9</dt><dd>Hold-to-talk general dictation (use Fn+F9 on compact keyboards)</dd><dt>Super + Ctrl + M</dt><dd>Meeting transcription</dd></dl></section>
-      <section class="panel"><h2>Appearance</h2><p class="muted">Choose a look. This choice stays on this computer.</p><div class="themes" role="group" aria-label="Color scheme"><button data-theme-choice="command"><span class="swatch command"></span>Mission Control</button><button data-theme-choice="blue"><span class="swatch blue"></span>Coastal blue</button><button data-theme-choice="charcoal"><span class="swatch charcoal"></span>Charcoal</button><button data-theme-choice="plum"><span class="swatch plum"></span>Plum</button><button data-theme-choice="forest"><span class="swatch forest"></span>Forest</button></div></section>
-      <section class="panel"><h2>Good to know</h2><ul id="helpStorage"><li>All records stay on this HP.</li><li>The database is backed up automatically every night.</li><li>Email sending is intentionally off until Matt connects his own service.</li><li>Use Export CSV anytime to keep a portable contact copy.</li></ul><button class="ghost" id="backupNow">Back up now</button></section>
-      <section class="panel"><h2>Bring contacts in</h2><p class="muted">iPhone exports use a vCard (.vcf). Excel, Outlook, and most PCs use CSV. Both work from Contacts → Import contacts.</p><p class="muted">Only identical active records are skipped. People sharing an email or phone are kept. Changed records may add another entry. Imported people are never subscribed automatically.</p></section>
-    </div></section>
+
+    <section class="view" id="helpView">
+      <div class="grid two">
+        <section class="panel">
+          <p class="eyebrow">Five-minute guide</p>
+          <h2>Quick walkthrough</h2>
+          <p class="muted">See the Today screen, daily routine, shortcuts, imports, and safe assistant use.</p>
+          <a class="button primary" href="/quick-start.html">Open quick walkthrough</a>
+        </section>
+        <section class="panel hosted-only" id="calendarFeedPanel">
+          <p class="eyebrow">Reminders beyond the app</p>
+          <h2>Calendar feed</h2>
+          <p class="muted">Send open reminders, follow-ups, and occasions to Apple Calendar, Google Calendar, or Outlook. Read-only.</p>
+          <div class="item-actions">
+            <button type="button" class="primary" id="downloadIcs">Download .ics file</button>
+            <button type="button" class="ghost" id="showFeedUrl">Show private link</button>
+            <button type="button" class="ghost" id="copyFeedUrl" hidden>Copy link</button>
+            <button type="button" class="ghost" id="rotateFeedToken">Rotate link</button>
+          </div>
+          <p class="muted feed-url-wrap" id="feedUrlWrap" hidden>Feed link: <code id="feedUrl"></code></p>
+          <p class="muted">Download .ics works immediately while signed in. Subscribing by URL from a calendar app requires allowing the feed path in Cloudflare Access.</p>
+        </section>
+        <section class="panel local-only">
+          <p class="eyebrow">Computer additions</p>
+          <h2>Helpful Omarchy plugins</h2>
+          <p class="muted">Review the four additions chosen for this HP, plus the options we are saving for later.</p>
+          <a class="button ghost" href="/plugin-guide.html">Review plugins</a>
+        </section>
+        <section class="panel local-only">
+          <h2>Voice controls</h2>
+          <p class="muted">For assistant actions, open Assistant and use “Speak to assistant.” It transcribes and runs the request automatically.</p>
+          <dl>
+            <dt>Speak to assistant</dt><dd>Integrated CRM voice command</dd>
+            <dt>Super + H</dt><dd>General dictation into any text box</dd>
+            <dt>F9</dt><dd>Hold-to-talk general dictation (use Fn+F9 on compact keyboards)</dd>
+            <dt>Super + Ctrl + M</dt><dd>Meeting transcription</dd>
+          </dl>
+        </section>
+        <section class="panel">
+          <h2>Appearance</h2>
+          <p class="muted">Choose a look. This choice stays on this browser.</p>
+          <div class="themes" role="group" aria-label="Color scheme">
+            <button data-theme-choice="command"><span class="swatch command"></span>Mission Control</button>
+            <button data-theme-choice="blue"><span class="swatch blue"></span>Coastal blue</button>
+            <button data-theme-choice="charcoal"><span class="swatch charcoal"></span>Charcoal</button>
+            <button data-theme-choice="plum"><span class="swatch plum"></span>Plum</button>
+            <button data-theme-choice="forest"><span class="swatch forest"></span>Forest</button>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>Good to know</h2>
+          <ul id="helpStorage">
+            <li>All records stay on this HP.</li>
+            <li>The database is backed up automatically every night.</li>
+            <li>Email sending is intentionally off until Matt connects his own service.</li>
+            <li>Use Export CSV anytime to keep a portable contact copy.</li>
+          </ul>
+          <button class="ghost" id="backupNow" type="button">Back up now</button>
+        </section>
+        <section class="panel">
+          <h2>Bring contacts in</h2>
+          <p class="muted">iPhone exports use a vCard (.vcf). Excel, Outlook, and most PCs use CSV. Both work from Contacts → Import.</p>
+          <p class="muted">Only identical active records are skipped. People sharing an email or phone are kept. Changed records may add another entry. Imported people are never subscribed automatically.</p>
+        </section>
+      </div>
+    </section>
   </main>
 
-  <dialog id="unsavedConfirm" aria-labelledby="unsavedConfirmTitle"><h2 id="unsavedConfirmTitle">Leave without saving contact edits?</h2><p>Your contact edits or new note have not been saved.</p><div class="modal-actions"><button type="button" class="primary" id="keepEditingContact">Keep editing</button><button type="button" class="ghost" id="leaveContact">Leave without saving</button></div></dialog>
-  <dialog id="deleteConfirm" aria-labelledby="deleteConfirmTitle"><h2 id="deleteConfirmTitle">Delete contact?</h2><p id="deleteConfirmText"></p><div class="modal-actions"><button type="button" class="ghost" id="keepContact">Keep contact</button><button type="button" class="primary" id="confirmDeleteContact">Delete contact</button></div></dialog>
-  <dialog id="modal"><form id="modalForm" method="dialog"><div class="modal-head"><h2 id="modalTitle">Add</h2><button type="button" class="icon" id="closeModal" aria-label="Close">×</button></div><div id="modalFields"></div><div class="modal-actions"><button type="button" class="ghost" id="deleteContact" hidden>Delete contact</button><button type="button" class="ghost" id="cancelModal">Cancel</button><button class="primary" id="saveModal" value="default">Save</button></div></form></dialog>
+  <dialog id="unsavedConfirm" aria-labelledby="unsavedConfirmTitle">
+    <h2 id="unsavedConfirmTitle">Leave without saving contact edits?</h2>
+    <p>Your contact edits or new note have not been saved.</p>
+    <div class="modal-actions">
+      <button type="button" class="primary" id="keepEditingContact">Keep editing</button>
+      <button type="button" class="ghost" id="leaveContact">Leave without saving</button>
+    </div>
+  </dialog>
+
+  <dialog id="deleteConfirm" aria-labelledby="deleteConfirmTitle">
+    <h2 id="deleteConfirmTitle">Delete contact?</h2>
+    <p id="deleteConfirmText"></p>
+    <div class="modal-actions">
+      <button type="button" class="ghost" id="keepContact">Keep contact</button>
+      <button type="button" class="primary" id="confirmDeleteContact">Delete contact</button>
+    </div>
+  </dialog>
+
+  <dialog id="modal">
+    <form id="modalForm" method="dialog">
+      <div class="modal-head">
+        <h2 id="modalTitle">Add</h2>
+        <button type="button" class="icon" id="closeModal" aria-label="Close">×</button>
+      </div>
+      <div id="modalFields"></div>
+      <div class="modal-actions">
+        <button type="button" class="ghost" id="deleteContact" hidden>Delete contact</button>
+        <button type="button" class="ghost" id="cancelModal">Cancel</button>
+        <button class="primary" id="saveModal" value="default">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="/today.js"></script>
   <script src="/app.js"></script>
   <script src="/desk-templates.js"></script>
   <script src="/desk-personalization.js"></script>
   <script src="/hosted-assistant.js"></script>
   <script src="/command-center.js"></script>
-</body></html>
+</body>
+</html>

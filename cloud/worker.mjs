@@ -1,6 +1,7 @@
 import {handleSocial} from './social.mjs';
 import {handleCommandCenter} from './command-center.mjs';
 import {handleAssistant,assistantUsage} from './assistant.mjs';
+import {validCalendarToken,handleCalendarFeed} from './calendar.mjs';
 import { verifyAccess, validWriteRequest } from './auth.mjs';
 import { handleApi } from './api.mjs';
 function secure(response) {
@@ -14,6 +15,9 @@ function secure(response) {
 }
 export default {
     async fetch(request, env) {
+        const path = new URL(request.url).pathname;
+        if (path === '/api/calendar.ics' && request.method === 'GET' && await validCalendarToken(request, env.DB))
+            return secure(await handleCalendarFeed(request, env));
         const identity=await verifyAccess(request,env);
         if (!identity)
             return secure(Response.json({ error: 'Sign-in required.' }, { status: 401 }));
@@ -22,7 +26,6 @@ export default {
         if (['POST', 'PATCH'].includes(request.method) && !validWriteRequest(request))
             return secure(Response.json({ error: 'Use the CRM form on this site.' }, { status: 403 }));
         try {
-            const path = new URL(request.url).pathname;
             if(path.startsWith('/api/social/'))return secure(await handleSocial(request,env,identity));
             if(path.startsWith('/api/command-center/'))return secure(await handleCommandCenter(request,env,identity));
             if(path==='/api/assistant'&&request.method==='POST')return secure(await handleAssistant(request,env));

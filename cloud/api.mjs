@@ -1,8 +1,10 @@
 import {audienceRows,parseGroupAudience} from '../static/campaign-audience.mjs';
+import {calendarToken,rotateCalendarToken,handleCalendarFeed,occasionRows,hasOccasionColumns,deskToday} from './calendar.mjs';
 import {AUDIENCE_COLUMNS,saveGroupDrafts,batchReceipt,AudienceError} from './group-drafts.mjs';
 const IMPORT = { first_name: 100, last_name: 100, email: 250, phone: 50, street_address: 250, address_line_2: 100, city: 100, state: 50, postal_code: 30, type: 50, source: 100, notes: 5000 };
-const CONTACT = { ...IMPORT, stage: 50, email_permission: 50, next_follow_up_at: 40, archived: 1 };
-const EXPORT = ['first_name', 'last_name', 'email', 'phone', 'street_address', 'address_line_2', 'city', 'state', 'postal_code', 'type', 'stage', 'source', 'email_permission', 'notes'];
+const CONTACT = { ...IMPORT, stage: 50, email_permission: 50, next_follow_up_at: 40, birthday: 10, anniversary: 10, archived: 1 };
+const EXPORT_BASE = ['first_name', 'last_name', 'email', 'phone', 'street_address', 'address_line_2', 'city', 'state', 'postal_code', 'type', 'stage', 'source', 'email_permission', 'notes'];
+const EXPORT_WITH_OCCASIONS = ['first_name', 'last_name', 'email', 'phone', 'street_address', 'address_line_2', 'city', 'state', 'postal_code', 'type', 'stage', 'source', 'email_permission', 'birthday', 'anniversary', 'notes'];
 class InputError extends Error {
     constructor(message, status = 400) { super(message); this.status = status; }
 }
@@ -20,6 +22,9 @@ function text(value, field, limit, required = false) { if (value === undefined |
 function date(value, field) { const v = text(value, field, 40); if (!v)
     return null; const m = /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/.exec(v); if (!m || !Number.isFinite(Date.parse(v)) || new Date(m[1]).toISOString().slice(0, 10) !== m[1])
     fail(`${field} must be a valid ISO date`); return v; }
+function calendarDate(value, field) { const v = text(value, field, 10); if (!v)
+    return ''; if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || !Number.isFinite(Date.parse(v + 'T12:00:00Z')) || new Date(v + 'T12:00:00Z').toISOString().slice(0, 10) !== v)
+    fail(`${field} must be a valid YYYY-MM-DD date`); return v; }
 function id(value) { if (typeof value !== 'number' && typeof value !== 'string')
     fail('Invalid ID'); if (typeof value === 'string' && !/^[1-9]\d*$/.test(value))
     fail('Invalid ID'); const n = Number(value); if (!Number.isSafeInteger(n) || n <= 0)
@@ -41,6 +46,8 @@ function contactValues(data, partial = false) { fields(data, CONTACT); const r =
     }
     else if (k === 'next_follow_up_at')
         r[k] = date(data[k], k);
+    else if (k === 'birthday' || k === 'anniversary')
+        r[k] = calendarDate(data[k], k);
     else
         r[k] = text(data[k], k, l, k === 'first_name');
 } if (!partial) {
@@ -137,10 +144,30 @@ export async function handleApi(request, env) {
                 return json({ hosted: true, assistant: Boolean(env.AI), voice: false, backup: 'download' });
             if (path === '/api/health')
                 return json({ ok: true });
+            if (path === '/api/occasions') {
+                const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 30, 1), 180);
+                return json(await occasionRows(DB, deskToday(env), days));
+            }
+            if (path === '/api/calendar.ics')
+                return handleCalendarFeed(request, env);
             if (path === '/api/contacts') {
                 const q = text(url.searchParams.get('q'), 'q', 250), stage = text(url.searchParams.get('stage'), 'stage', 50), type = text(url.searchParams.get('type'), 'type', 50);
                 const archived = url.searchParams.get('archived') || '0';
                 if (!['0', '1'].includes(archived)) fail('archived must be 0 or 1');
+                const quietRaw = url.searchParams.get('quiet_days') || '';
+                let quietDays = 0;
+                if (quietRaw) {
+                    if (!/^[1-9]\d*$/.test(quietRaw) || Number(quietRaw) > 3650) fail('quiet_days must be a valid number of days');
+                    quietDays = Number(quietRaw);
+                }
+                const sort = url.searchParams.get('sort') || 'updated';
+                const orderBy = {
+                    updated: 'ORDER BY updated_at DESC',
+                    name: 'ORDER BY lower(first_name), lower(last_name), id',
+                    followup: 'ORDER BY next_follow_up_at IS NULL, next_follow_up_at, updated_at DESC',
+                    quiet: "ORDER BY COALESCE(NULLIF(last_contact_at,''), created_at) ASC, id",
+                }[sort];
+                if (!orderBy) fail('Unsupported sort option');
                 let sql = 'SELECT * FROM contacts WHERE archived=' + archived, args = [];
                 if (q) {
                     sql += " AND (" + ["first_name||' '||last_name", 'email', 'phone', 'street_address', 'address_line_2', 'city', 'state', 'postal_code'].map(k => `instr(lower(${k}), lower(?)) > 0`).join(' OR ') + ')';
@@ -154,7 +181,12 @@ export async function handleApi(request, env) {
                     sql += ' AND type=?';
                     args.push(type);
                 }
-                return json(await all(DB, sql + ' ORDER BY updated_at DESC', args));
+                if (quietDays) {
+                    const cutoff = new Date(Date.parse(deskToday(env) + 'T12:00:00Z') - quietDays * 86400000).toISOString().slice(0, 10);
+                    sql += " AND date(COALESCE(NULLIF(last_contact_at,''), created_at)) <= date(?)";
+                    args.push(cutoff);
+                }
+                return json(await all(DB, `${sql} ${orderBy}`, args));
             }
             if (path === '/api/tasks')
                 return json(await all(DB, "SELECT t.*,trim(c.first_name||' '||c.last_name) AS contact_name FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id WHERE t.completed_at IS NULL ORDER BY due_at IS NULL,due_at,t.id DESC"));
@@ -174,8 +206,9 @@ export async function handleApi(request, env) {
                 return json(await all(DB, 'SELECT * FROM activities WHERE contact_id=? ORDER BY occurred_at DESC', [n]));
             }
             if (path === '/api/export/contacts.csv') {
-                const rows = await all(DB, `SELECT ${EXPORT.join(',')} FROM contacts WHERE archived=0 ORDER BY last_name,first_name`);
-                return new Response(EXPORT.join(',') + '\r\n' + rows.map(r => EXPORT.map(k => csvCell(r[k])).join(',')).join('\r\n'), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename=matt-realty-contacts.csv', 'Cache-Control': 'no-store' } });
+                const cols = await hasOccasionColumns(DB) ? EXPORT_WITH_OCCASIONS : EXPORT_BASE;
+                const rows = await all(DB, `SELECT ${cols.join(',')} FROM contacts WHERE archived=0 ORDER BY last_name,first_name`);
+                return new Response(cols.join(',') + '\r\n' + rows.map(r => cols.map(k => csvCell(r[k])).join(',')).join('\r\n'), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename=matt-realty-contacts.csv', 'Cache-Control': 'no-store' } });
             }
         }
         if (method === 'POST') {
@@ -183,7 +216,13 @@ export async function handleApi(request, env) {
             if(path==='/api/campaigns/group-drafts'){const saved=await saveGroupDrafts(DB,data);return json(saved,saved.created?201:200)}
             if (path === '/api/contacts') {
                 const time = stamp();
-                return json(await insert(DB, 'contacts', { ...contactValues(data), created_at: time, updated_at: time }), 201);
+                const values = contactValues(data);
+                if (!await hasOccasionColumns(DB)) {
+                    if (values.birthday || values.anniversary) fail('Occasion dates require the latest database migration.', 503);
+                    delete values.birthday;
+                    delete values.anniversary;
+                }
+                return json(await insert(DB, 'contacts', { ...values, created_at: time, updated_at: time }), 201);
             }
             if (path === '/api/import/contacts') {
                 fields(data, { contacts: 1 });
@@ -210,6 +249,12 @@ export async function handleApi(request, env) {
                 const summary = text(data.summary, 'summary', 5000, true), kind = text(data.kind, 'kind', 30) || 'Note', time = stamp();
                 const results = await DB.batch([statement(DB, 'INSERT INTO activities(contact_id,kind,summary,occurred_at) VALUES(?,?,?,?)', [n, kind, summary, time]), statement(DB, 'UPDATE contacts SET last_contact_at=?,updated_at=? WHERE id=?', [time, time, n])]);
                 return json({ id: results[0].meta.last_row_id }, 201);
+            }
+            if (path === '/api/calendar/token') {
+                fields(data, { rotate: 1 });
+                if (data.rotate !== undefined && typeof data.rotate !== 'boolean')
+                    fail('rotate must be boolean');
+                return json({ token: data.rotate ? await rotateCalendarToken(DB) : await calendarToken(DB) });
             }
             if (path === '/api/backup') {
                 fields(data, {});
@@ -248,19 +293,39 @@ export async function handleApi(request, env) {
                 let values;
                 if (table === 'contacts') {
                     values = contactValues(data, true);
+                    if (!await hasOccasionColumns(DB)) {
+                        if (values.birthday || values.anniversary) fail('Occasion dates require the latest database migration.', 503);
+                        delete values.birthday;
+                        delete values.anniversary;
+                    }
                     if (!Object.keys(values).length)
                         fail('No supported fields');
                     values.updated_at = stamp();
                 }
                 else {
-                    fields(data, { completed: 1 });
-                    if (typeof data.completed !== 'boolean')
-                        fail('completed must be boolean');
-                    values = { completed_at: data.completed ? stamp() : null };
+                    fields(data, { completed: 1, due_at: 40, title: 300, priority: 30 });
+                    values = {};
+                    if (Object.hasOwn(data, 'completed')) {
+                        if (typeof data.completed !== 'boolean')
+                            fail('completed must be boolean');
+                        values.completed_at = data.completed ? stamp() : null;
+                    }
+                    if (Object.hasOwn(data, 'due_at'))
+                        values.due_at = date(data.due_at, 'due_at');
+                    if (Object.hasOwn(data, 'title'))
+                        values.title = text(data.title, 'title', 300, true);
+                    if (Object.hasOwn(data, 'priority')) {
+                        const priority = text(data.priority, 'priority', 30, true);
+                        if (!['Low', 'Normal', 'High'].includes(priority))
+                            fail('priority must be Low, Normal, or High');
+                        values.priority = priority;
+                    }
+                    if (!Object.keys(values).length)
+                        fail('No supported fields');
                 }
                 await existing(DB, table, n);
                 await statement(DB, `UPDATE ${table} SET ${Object.keys(values).map(k => `${k}=?`).join(',')} WHERE id=?`, [...Object.values(values), n]).run();
-                return json(table === 'contacts' ? await existing(DB, table, n) : { ok: true });
+                return json(table === 'contacts' ? await existing(DB, table, n) : { ok: true, task: await existing(DB, table, n) });
             }
         }
         return json({ error: 'Not found' }, 404);
