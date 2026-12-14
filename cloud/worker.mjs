@@ -16,8 +16,14 @@ function secure(response) {
 export default {
     async fetch(request, env) {
         const path = new URL(request.url).pathname;
-        if (path === '/api/calendar.ics' && request.method === 'GET' && await validCalendarToken(request, env.DB))
-            return secure(await handleCalendarFeed(request, env));
+        if (path === '/api/calendar.ics' && request.method === 'GET' && await validCalendarToken(request, env.DB)) {
+            try {
+                return secure(await handleCalendarFeed(request, env));
+            }
+            catch {
+                return secure(Response.json({ error: 'The CRM could not complete this request. Please try again.' }, { status: 500 }));
+            }
+        }
         const identity=await verifyAccess(request,env);
         if (!identity)
             return secure(Response.json({ error: 'Sign-in required.' }, { status: 401 }));

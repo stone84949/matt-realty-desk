@@ -123,10 +123,12 @@ test('contacts support birthday/anniversary validation, CSV export, cold-aging f
     assert.equal(quiet90.length, 0);
     assert.equal((await handleApi(authed('/api/contacts?quiet_days=abc'), env)).status, 400);
 
-    // Safe sorting
+    // Safe sorting (rejects arbitrary strings and Object.prototype keys)
     const byName = await (await handleApi(authed('/api/contacts?sort=name'), env)).json();
     assert.deepEqual(byName.map(c => c.first_name), ['Ben', 'Zoe']);
     assert.equal((await handleApi(authed('/api/contacts?sort=DROP_TABLE'), env)).status, 400);
+    assert.equal((await handleApi(authed('/api/contacts?sort=toString'), env)).status, 400);
+    assert.equal((await handleApi(authed('/api/contacts?sort=constructor'), env)).status, 400);
 
     // CSV export includes birthday and anniversary columns post-0005
     const csv = await (await handleApi(authed('/api/export/contacts.csv'), env)).text();
@@ -176,7 +178,21 @@ test('frontend upgrades fix assistant layout, channel naming, and keep clean cal
     assert.match(ccJs, /channel:'Social draft'/);
 
     const ics = buildCalendar({
-        tasks: [{ id: 5, title: 'Call; Alex, check\\note', due_at: '2026-12-20', contact_name: 'Alex' }],
+        tasks: [{ id: 5, title: 'Call; Alex, check\\note\rline2', due_at: '2026-12-20', contact_name: 'Alex' }],
     });
-    assert.match(ics, /SUMMARY:Reminder: Call\\; Alex\\, check\\\\note \(Alex\)/);
+    assert.match(ics, /SUMMARY:Reminder: Call\\; Alex\\, check\\\\note\\nline2 \(Alex\)/);
+});
+
+test('token-authenticated calendar feed catches D1 errors and returns a secured 500', async t => {
+    const env = setupFull(t);
+    const { token } = await (await worker.fetch(authed('/api/calendar/token', 'POST', {}), env)).json();
+    const originalPrepare = env.DB.prepare.bind(env.DB);
+    env.DB.prepare = sql => {
+        if (sql.includes('FROM tasks')) throw new Error('Simulated D1 outage');
+        return originalPrepare(sql);
+    };
+    const res = await worker.fetch(new Request(`https://crm.example.test/api/calendar.ics?token=${token}`), env);
+    assert.equal(res.status, 500);
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+    assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
 });

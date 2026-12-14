@@ -161,13 +161,14 @@ export async function handleApi(request, env) {
                     quietDays = Number(quietRaw);
                 }
                 const sort = url.searchParams.get('sort') || 'updated';
-                const orderBy = {
+                const SORT_ORDERS = {
                     updated: 'ORDER BY updated_at DESC',
                     name: 'ORDER BY lower(first_name), lower(last_name), id',
                     followup: 'ORDER BY next_follow_up_at IS NULL, next_follow_up_at, updated_at DESC',
                     quiet: "ORDER BY COALESCE(NULLIF(last_contact_at,''), created_at) ASC, id",
-                }[sort];
-                if (!orderBy) fail('Unsupported sort option');
+                };
+                if (!Object.hasOwn(SORT_ORDERS, sort)) fail('Unsupported sort option');
+                const orderBy = SORT_ORDERS[sort];
                 let sql = 'SELECT * FROM contacts WHERE archived=' + archived, args = [];
                 if (q) {
                     sql += " AND (" + ["first_name||' '||last_name", 'email', 'phone', 'street_address', 'address_line_2', 'city', 'state', 'postal_code'].map(k => `instr(lower(${k}), lower(?)) > 0`).join(' OR ') + ')';

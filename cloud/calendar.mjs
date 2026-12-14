@@ -125,7 +125,7 @@ export async function occasionRows(DB, today, days = 30) {
     return upcomingOccasions(rows.results, today, days);
 }
 
-const icsEscape = (value) => String(value ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsEscape = (value) => String(value ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n|\r|\n/g, '\\n');
 const icsDay = (day) => /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.replaceAll('-', '') : '';
 
 function icsEvent({ uid, day, summary, description = '' }) {
