@@ -96,3 +96,28 @@ test('deleted contacts are recoverable with history and omitted from active list
  assert.equal(restored[0].notes,'Keep this');assert.equal(restored[0].email_permission,'Unsubscribed');
  assert.equal((await (await call(env,'/api/contacts?archived=1')).json()).length,0);
 });
+test('contact list paginates by validated limit and offset with an accurate total',async t=>{
+ const env=setup(t);
+ for(const c of [{first_name:'Page One'},{first_name:'Page Two'},{first_name:'Page Three'},{first_name:'Page Four'}])await call(env,'/api/contacts','POST',c);
+ const page1=await call(env,'/api/contacts?sort=name&limit=2');
+ assert.equal(page1.status,200);
+ assert.equal(page1.headers.get('X-Total-Count'),'4');
+ const rows1=await page1.json();assert.equal(rows1.length,2);
+ const page2=await call(env,'/api/contacts?sort=name&limit=2&offset=2');
+ const rows2=await page2.json();assert.equal(rows2.length,2);
+ const ids=new Set([...rows1,...rows2].map(r=>r.id));assert.equal(ids.size,4);
+ assert.equal((await call(env,'/api/contacts?limit=0')).status,400);
+ assert.equal((await call(env,'/api/contacts?limit=201')).status,400);
+ assert.equal((await call(env,'/api/contacts?limit=2&offset=nope')).status,400);
+});
+test('completed tasks history is queryable while open tasks remain the default',async t=>{
+ const env=setup(t);
+ const c=await (await call(env,'/api/contacts','POST',{first_name:'Hist'})).json();
+ const task=await (await call(env,'/api/tasks','POST',{contact_id:c.id,title:'Call back'})).json();
+ assert.equal((await (await call(env,'/api/tasks')).json()).length,1);
+ assert.equal((await (await call(env,'/api/tasks?completed=1')).json()).length,0);
+ await call(env,`/api/tasks/${task.id}`,'PATCH',{completed:true});
+ const open=await (await call(env,'/api/tasks')).json();assert.equal(open.length,0);
+ const done=await (await call(env,'/api/tasks?completed=1')).json();assert.equal(done.length,1);
+ assert.equal(done[0].title,'Call back');assert.ok(done[0].completed_at);assert.equal(done[0].contact_name,'Hist');
+});

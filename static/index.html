@@ -16,13 +16,13 @@
       <div><strong>Matt Realty</strong><span>Relationship Command</span></div>
     </div>
     <nav aria-label="Main navigation">
-      <button class="nav active" data-view="today">⌂ <span>Today</span></button>
-      <button class="nav" data-view="command" aria-label="Command Center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 19V9m8 10V4m8 15v-7"/></svg><span>Command Center</span></button>
-      <button class="nav" data-view="contacts">♙ <span>Contacts</span></button>
-      <button class="nav" data-view="followups">✓ <span>Follow-ups</span></button>
-      <button class="nav" data-view="campaigns">✉ <span>Campaigns</span></button>
-      <button class="nav" data-view="assistant">✦ <span>Assistant</span></button>
-      <button class="nav" data-view="help">? <span>Help</span></button>
+      <button class="nav active" data-view="today"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10.5V20h13v-9.5"/></svg><span>Today</span></button>
+      <button class="nav" data-view="command" aria-label="Command Center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 19V9m8 10V4m8 15v-7"/></svg><span>Command Center</span></button>
+      <button class="nav" data-view="contacts"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/><path d="M2 21c.8-4 3.6-6 7-6s6.2 2 7 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M17.5 15c2.8.3 4.7 2 5.3 5.4"/></svg><span>Contacts</span></button>
+      <button class="nav" data-view="followups"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12.5 4.5 4.5L19.5 6.5"/></svg><span>Follow-ups</span></button>
+      <button class="nav" data-view="campaigns"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><span>Campaigns</span></button>
+      <button class="nav" data-view="assistant"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg><span>Assistant</span></button>
+      <button class="nav" data-view="help"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .7c0 1.8-2.5 2-2.5 3.5"/><path d="M12 17.2v.01"/></svg><span>Help</span></button>
     </nav>
     <div class="sidebar-foot">
       <span class="system-label">PRIVATE CRM</span>
@@ -79,7 +79,6 @@
       <div class="section-actions">
         <p>Open a person, log a call or note, or reschedule a reminder in one click.</p>
         <div class="action-group">
-          <button class="ghost" id="quickLeadToday" type="button">+ Quick lead</button>
           <button class="primary" id="quickTask" type="button">+ Add a reminder</button>
         </div>
       </div>
@@ -121,7 +120,7 @@
 
     <section class="view" id="contactsView">
       <div class="toolbar">
-        <input id="contactSearch" type="search" placeholder="Search name, phone, email, or address (press /)">
+        <input id="contactSearch" type="search" placeholder="Search name, phone, email, or address" title="Tip: press / from anywhere to jump here">
         <select id="contactStatus" aria-label="Contact list">
           <option value="0">Current contacts</option>
           <option value="1">Deleted contacts</option>
@@ -191,7 +190,10 @@
     <section class="view" id="followupsView">
       <div class="section-actions">
         <p>Calls, notes, and reminders in one short list.</p>
-        <button class="primary" id="addTask" type="button">+ Add reminder</button>
+        <div class="action-group">
+          <label class="history-toggle"><input type="checkbox" id="showCompletedTasks"> <span>Show completed</span></label>
+          <button class="primary" id="addTask" type="button">+ Add reminder</button>
+        </div>
       </div>
       <div id="taskList" class="panel list empty">No open reminders.</div>
     </section>
@@ -263,7 +265,7 @@
             <button type="button" class="ghost" id="rotateFeedToken">Rotate link</button>
           </div>
           <p class="muted feed-url-wrap" id="feedUrlWrap" hidden>Feed link: <code id="feedUrl"></code></p>
-          <p class="muted">Download .ics works immediately while signed in. Subscribing by URL from a calendar app requires allowing the feed path in Cloudflare Access.</p>
+          <p class="muted">Download .ics works immediately while signed in. Subscribing by URL from a calendar app needs a hosting-side setting; ask for help turning that on.</p>
         </section>
         <section class="panel local-only">
           <p class="eyebrow">Computer additions</p>
@@ -344,11 +346,11 @@
     </form>
   </dialog>
 
-  <script src="/today.js"></script>
-  <script src="/app.js"></script>
-  <script src="/desk-templates.js"></script>
-  <script src="/desk-personalization.js"></script>
-  <script src="/hosted-assistant.js"></script>
-  <script src="/command-center.js"></script>
+  <script src="/today.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script src="/desk-templates.js" defer></script>
+  <script src="/desk-personalization.js" defer></script>
+  <script src="/hosted-assistant.js" defer></script>
+  <script src="/command-center.js" defer></script>
 </body>
 </html>

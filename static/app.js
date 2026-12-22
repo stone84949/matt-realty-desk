@@ -3,7 +3,7 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 let runtime=null;
 const runtimeReady=detectRuntime();
 async function detectRuntime(){const response=await fetch('/api/runtime',{credentials:'same-origin'});if(response.status===404){runtime={hosted:false,assistant:true,voice:true};return runtime}if(!response.ok)throw new Error('Unable to verify runtime. Sign in again or reload.');runtime=await response.json();return runtime}
-const state = { contacts: [], tasks: [], campaigns: [], occasions: [], importRows: [], todayContacts: [], timeZone: 'America/New_York', todayReady: false, contactRequest: 0, contactTypes: [], contactsLimit: 50 };
+const state = { contacts: [], contactsTotal: 0, tasks: [], campaigns: [], occasions: [], importRows: [], todayContacts: [], timeZone: 'America/New_York', todayReady: false, contactRequest: 0, contactTypes: [] };
 const savedTheme = localStorage.getItem('matt-realty-theme') || 'command';
 document.documentElement.dataset.theme = savedTheme;
 const esc = (v='') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -27,7 +27,7 @@ function quietDaysFor(c){
 function lastContactBadge(c){
   if(!c.last_contact_at){
     const days=quietDaysFor(c);
-    if(days!==null&&days>=30)return `<span class="pill quiet-pill${days>=60?' cold':''}">Never · ${days}d</span>`;
+    if(days!==null&&days>=30)return `<span class="pill quiet-pill${days>=60?' cold':''}">No contact in ${days}d</span>`;
     return '<span class="muted">Never</span>';
   }
   const days=quietDaysFor(c);
@@ -72,38 +72,51 @@ let noticeTimer=null;
 function notify(message, bad=false){const n=$('#notice');n.textContent=message;n.className=bad?'error':'';n.style.display='block';clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>n.style.display='none',3800)}
 function go(view){$$('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===view));$$('.view').forEach(v=>v.classList.toggle('active',v.id===view+'View'));$('#pageTitle').textContent={today:'Today',command:'Command Center',contacts:'Contacts',followups:'Follow-ups',campaigns:'Campaigns',assistant:'Assistant',help:'Help'}[view];if(view==='command')globalThis.openCommandCenter?.();if(view==='today')loadSummary().catch(e=>notify(e.message,true));if(view==='contacts')loadContacts().catch(e=>notify(e.message,true));if(view==='followups')loadTasks().catch(e=>notify(e.message,true));if(view==='campaigns')loadCampaigns().catch(e=>notify(e.message,true))}
 
-async function loadSummary(){
- try{
-  const [s,tasks,contacts,campaigns,occasions]=await Promise.all([
+let summaryCache=null;
+const SUMMARY_TTL=45000;
+async function loadSummary(force=false){
+ if(!force&&summaryCache&&Date.now()-summaryCache.at<SUMMARY_TTL){
+  if(summaryCache.pending)await summaryCache.pending;
+  if(state.todayReady){renderToday();return}
+ }
+ if(force&&summaryCache){summaryCache.at=0;summaryCache=null}
+ const run=(async()=>{
+  try{
+   const [s,tasks,contacts,campaigns,occasions]=await Promise.all([
     api('/api/summary'),
     api('/api/tasks'),
     api('/api/contacts'),
     api('/api/campaigns'),
     api('/api/occasions?days=30').catch(()=>[])
-  ]);
-  state.timeZone=s.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
-  state.tasks=tasks;
-  state.todayContacts=contacts;
-  state.campaigns=campaigns;
-  state.occasions=Array.isArray(occasions)?occasions:[];
-  state.todayReady=true;
-  populateTypeFilter(contacts);
-  $('#statContacts').textContent=s.contacts;
-  $('#statActive').textContent=s.active;
-  $('#dateLabel').textContent=new Date().toLocaleDateString([], {timeZone:state.timeZone,weekday:'long',month:'long',day:'numeric'});
-  $('#deskTimezone').textContent=`Dates follow ${state.timeZone.replaceAll('_',' ')}.`;
-  $('#taskList').innerHTML=taskHtml(visibleTasks());
-  renderToday();
- }catch(error){
-  state.todayReady=false;
-  for(const id of ['todayTasks','overdueTasks','upcomingTasks','upcomingOccasions','recentContacts','todayCampaigns']){
+   ]);
+   state.timeZone=s.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
+   state.tasks=tasks;
+   state.todayContacts=contacts;
+   state.campaigns=campaigns;
+   state.occasions=Array.isArray(occasions)?occasions:[];
+   state.todayReady=true;
+   populateTypeFilter(contacts);
+   $('#statContacts').textContent=s.contacts;
+   $('#statActive').textContent=s.active;
+   $('#dateLabel').textContent=new Date().toLocaleDateString([], {timeZone:state.timeZone,weekday:'long',month:'long',day:'numeric'});
+   $('#deskTimezone').textContent=`Dates follow ${state.timeZone.replaceAll('_',' ')}.`;
+   $('#taskList').innerHTML=taskHtml(visibleTasks());
+   if($('#showCompletedTasks')?.checked)$('#showCompletedTasks').checked=false;
+   renderToday();
+  }catch(error){
+   state.todayReady=false;
+   summaryCache=null;
+   for(const id of ['todayTasks','overdueTasks','upcomingTasks','upcomingOccasions','recentContacts','todayCampaigns']){
     const el=$('#'+id);
     if(el)el.textContent='Could not refresh this list. Reload to try again.';
+   }
+   $('#statDue').textContent='—';
+   $('#statFollowups').textContent='—';
+   throw error;
   }
-  $('#statDue').textContent='—';
-  $('#statFollowups').textContent='—';
-  throw error;
- }
+ })();
+ summaryCache={at:Date.now(),pending:run};
+ return run;
 }
 function visibleTasks(){const ids=new Set(state.todayContacts.map(c=>Number(c.id)));return state.tasks.filter(t=>!t.completed_at&&(!t.contact_id||ids.has(Number(t.contact_id))))}
 function populateTypeFilter(contacts){
@@ -115,40 +128,75 @@ function hasActiveContactFilters(){
  return Boolean($('#contactSearch').value.trim()||$('#stageFilter').value||$('#typeFilter').value||$('#ageFilter').value||$('#contactStatus').value==='1'||$('#sortFilter').value!=='updated');
 }
 function renderContactsTable(){
- const contacts=state.contacts,total=contacts.length,shown=contacts.slice(0,state.contactsLimit);
- $('#clearContactFilters').hidden=!hasActiveContactFilters();
- $('#contactsCount').textContent=total
-   ? (shown.length<total?`Showing 1–${shown.length.toLocaleString()} of ${total.toLocaleString()} contacts`:`${total.toLocaleString()} contact${total===1?'':'s'}`)
-   : '0 contacts matching filters';
- $('#contactRows').innerHTML=shown.map(c=>{
-   const addr=address(c);
-   return `<tr data-id="${c.id}"><td><strong>${esc(c.first_name)} ${esc(c.last_name)}</strong>${addr?`<span class="contact-sub">${esc(addr)}</span>`:''}</td><td><span class="pill">${esc(c.stage)}</span></td><td>${esc(c.type)}</td><td>${lastContactBadge(c)}</td><td>${date(c.next_follow_up_at)}</td><td>${esc(c.phone||c.email||'—')}${c.phone&&c.email?`<span class="contact-sub">${esc(c.email)}</span>`:''}</td><td><div class="row-actions"><button type="button" class="ghost chip-btn" data-edit="${c.id}">Edit</button><button type="button" class="ghost chip-btn" data-archive="${c.id}">${c.archived?'Restore':'Delete'}</button></div></td></tr>`;
- }).join('');
- $('#contactsEmpty').style.display=total?'none':'block';
- $('#contactsEmpty').textContent=$('#contactStatus').value==='1'?'No deleted contacts match these filters.':'No contacts match these filters. Add a contact or clear the filters.';
- const remaining=total-shown.length;
- $('#contactsPager').hidden=remaining<=0;
- if(remaining>0){
-   $('#contactsShowMore').textContent=`Show ${Math.min(50,remaining)} more`;
-   $('#contactsShowAll').textContent=`Show all (${total.toLocaleString()})`;
- }
+  const contacts=state.contacts,total=state.contactsTotal;
+  $('#clearContactFilters').hidden=!hasActiveContactFilters();
+  $('#contactsCount').textContent=total
+    ? (contacts.length<total?`Showing 1–${contacts.length.toLocaleString()} of ${total.toLocaleString()} contacts`:`${total.toLocaleString()} contact${total===1?'':'s'}`)
+    : '0 contacts matching filters';
+  $('#contactRows').innerHTML=contacts.map(c=>{
+    const addr=address(c);
+    return `<tr data-id="${c.id}"><td><strong>${esc(c.first_name)} ${esc(c.last_name)}</strong>${addr?`<span class="contact-sub">${esc(addr)}</span>`:''}</td><td><span class="pill">${esc(c.stage)}</span></td><td>${esc(c.type)}</td><td>${lastContactBadge(c)}</td><td>${date(c.next_follow_up_at)}</td><td>${esc(c.phone||c.email||'—')}${c.phone&&c.email?`<span class="contact-sub">${esc(c.email)}</span>`:''}</td><td><div class="row-actions">${quickReachLinks(c)}<button type="button" class="ghost chip-btn" data-edit="${c.id}">Edit</button><button type="button" class="ghost chip-btn" data-archive="${c.id}">${c.archived?'Restore':'Delete'}</button></div></td></tr>`;
+  }).join('');
+  $('#contactsEmpty').style.display=total?'none':'block';
+  $('#contactsEmpty').textContent=$('#contactStatus').value==='1'?'No deleted contacts match these filters.':'No contacts match these filters. Add a contact or clear the filters.';
+  const remaining=total-contacts.length;
+  $('#contactsPager').hidden=remaining<=0;
+  if(remaining>0){
+    $('#contactsShowMore').textContent=`Show ${Math.min(50,remaining)} more`;
+    $('#contactsShowAll').textContent=`Show all (${total.toLocaleString()})`;
+  }
+}
+const CONTACT_PAGE=50;
+async function fetchContactPage(offset,limit=CONTACT_PAGE){
+  const params=new URLSearchParams({
+    q:$('#contactSearch').value,
+    stage:$('#stageFilter').value,
+    type:$('#typeFilter').value,
+    archived:$('#contactStatus').value,
+    quiet_days:$('#ageFilter').value,
+    sort:$('#sortFilter').value||'updated',
+    limit:String(limit),
+    offset:String(offset)
+  });
+  await runtimeReady;
+  const res=await fetch(`/api/contacts?${params.toString()}`,{credentials:'same-origin',headers:{'Content-Type':'application/json'}});
+  const rows=await res.json();
+  if(!res.ok){const error=new Error(rows.error||'Something went wrong');error.status=res.status;throw error}
+  return {rows,total:Number(res.headers.get('X-Total-Count'))||rows.length};
 }
 async function loadContacts(){
- const request=++state.contactRequest;
- const params=new URLSearchParams({
-   q:$('#contactSearch').value,
-   stage:$('#stageFilter').value,
-   type:$('#typeFilter').value,
-   archived:$('#contactStatus').value,
-   quiet_days:$('#ageFilter').value,
-   sort:$('#sortFilter').value||'updated'
- });
- const contacts=await api(`/api/contacts?${params.toString()}`);
- if(request!==state.contactRequest)return;
- state.contacts=contacts;
- state.contactsLimit=50;
- populateTypeFilter(contacts);
- renderContactsTable();
+  const request=++state.contactRequest;
+  try{
+    const {rows,total}=await fetchContactPage(0);
+    if(request!==state.contactRequest)return;
+    state.contacts=rows;
+    state.contactsTotal=total;
+    renderContactsTable();
+  }catch(e){if(request===state.contactRequest)throw e}
+}
+async function loadMoreContacts(){
+  if(!$('#contactsPager')||$('#contactsPager').hidden)return;
+  const button=$('#contactsShowMore'),buttonAll=$('#contactsShowAll');
+  button.disabled=true;buttonAll.disabled=true;
+  try{
+    const {rows}=await fetchContactPage(state.contacts.length);
+    state.contacts.push(...rows);
+    renderContactsTable();
+  }catch(error){notify(error.message,true)}
+  finally{button.disabled=false;buttonAll.disabled=false}
+}
+async function loadAllContacts(){
+  const button=$('#contactsShowMore'),buttonAll=$('#contactsShowAll');
+  button.disabled=true;buttonAll.disabled=true;
+  try{
+    while(state.contacts.length<state.contactsTotal){
+      const {rows}=await fetchContactPage(state.contacts.length,200);
+      if(!rows.length)break;
+      state.contacts.push(...rows);
+    }
+    renderContactsTable();
+  }catch(error){notify(error.message,true)}
+  finally{button.disabled=false;buttonAll.disabled=false}
 }
 async function loadTasks(){await loadSummary()}
 function taskHtml(tasks,empty='No open reminders.'){
@@ -197,7 +245,7 @@ async function snoozeTask(taskId,days,button){
  try{
   await api(`/api/tasks/${taskId}`,{method:'PATCH',body:JSON.stringify({due_at:nextDue})});
   notify(`Reminder moved to ${date(nextDue)}`);
-  await loadSummary();
+  await loadSummary(true);
  }catch(err){
   button.disabled=false;notify(err.message,true);
  }
@@ -210,13 +258,13 @@ async function completeContactFollowup(button){
   const field=$('#modalForm [name="next_follow_up_at"]');if(field)field.value='';
   const saved=JSON.parse($('#modalForm').dataset.savedFields||'{}');saved.next_follow_up_at='';$('#modalForm').dataset.savedFields=JSON.stringify(saved);button.hidden=true;
  }
- try{await loadSummary()}catch{notify('Follow-up completed. Daily lists could not refresh; reload to retry.',true)}
+ try{await loadSummary(true)}catch{notify('Follow-up completed. Daily lists could not refresh; reload to retry.',true)}
 }
 async function draftFollowup(id,reason=''){
  if(!runtime?.hosted||!runtime.assistant||typeof startHostedFollowup!=='function'){notify('Draft assistance is unavailable. Your reminder is still saved.',true);return}
  go('assistant');try{await startHostedFollowup(id,reason)}catch(error){notify(error.message,true)}
 }
-async function completeTask(e){if(e.target.disabled)return;e.target.disabled=true;try{await api(`/api/tasks/${e.target.dataset.completeTask}`,{method:'PATCH',body:JSON.stringify({completed:true})});notify('Reminder completed');await loadSummary();if($('#modal').open&&$('#modalForm').dataset.kind==='contact'){const c=state.todayContacts.find(c=>Number(c.id)===Number($('#modalForm').dataset.id));if(c)await showContactHistory(c)}}catch(err){e.target.disabled=false;notify(err.message,true)}}
+async function completeTask(e){if(e.target.disabled)return;e.target.disabled=true;try{await api(`/api/tasks/${e.target.dataset.completeTask}`,{method:'PATCH',body:JSON.stringify({completed:true})});notify('Reminder completed');await loadSummary(true);if($('#modal').open&&$('#modalForm').dataset.kind==='contact'){const c=state.todayContacts.find(c=>Number(c.id)===Number($('#modalForm').dataset.id));if(c)await showContactHistory(c)}}catch(err){e.target.disabled=false;notify(err.message,true)}}
 function campaignGroups(rows){
  const groups=new Map(),items=[];for(const row of rows){const group=globalThis.CampaignAudience?.parseGroupAudience(row.audience);if(!group)items.push({rows:[row],group:false});else if(groups.has(group.batch))groups.get(group.batch).rows.push(row);else{const item={rows:[row],group:true};groups.set(group.batch,item);items.push(item)}}return items;
 }
@@ -330,7 +378,7 @@ async function saveContactNote(c,button,input,kind='Note'){
  const summary=input.value.trim();if(!summary){input.focus();return}if(button.disabled)return;button.disabled=true;
  try{await api(`/api/contacts/${c.id}/activity`,{method:'POST',body:JSON.stringify({kind:kind||'Note',summary})})}catch(error){notify(error.message,true);button.disabled=false;return}
  input.value='';notify(kind==='Note'?'Note saved':`${kind} logged`);await showContactHistory(c);
- try{await loadSummary()}catch{notify('Note saved. The daily lists could not refresh; reload to retry.',true)}
+ try{await loadSummary(true)}catch{notify('Note saved. The daily lists could not refresh; reload to retry.',true)}
 }
 async function leaveContactFor(action){
  const form=$('#modalForm'),current=JSON.stringify(Object.fromEntries(new FormData(form).entries()));
@@ -361,7 +409,7 @@ async function changeContactArchive(contact,button){
     await api(`/api/contacts/${contact.id}`,{method:'PATCH',body:JSON.stringify({archived})});
     if($('#modal').open)$('#modal').close();
     notify(archived?'Contact moved to Deleted contacts':'Contact restored');
-    await Promise.all([loadSummary(),loadContacts()]);
+    await Promise.all([loadSummary(true),loadContacts()]);
   }catch(error){notify(error.message,true)}finally{button.disabled=false}
 }
 async function saveModal(e){
@@ -388,7 +436,7 @@ async function saveModal(e){
  }catch(error){notify(error.message,true);return}
  finally{modal.oncancel=null;controls.forEach(([control,disabled])=>control.disabled=disabled);button.disabled=false}
  notify(result?`${result.imported} imported · ${result.duplicates_skipped} duplicates skipped`:(quickLeadNote||'Saved'));modal.close();
- try{if(aiReview&&savedCampaign&&typeof onCampaignSaved==='function')onCampaignSaved(savedCampaign);await Promise.all([loadSummary(),loadContacts(),loadCampaigns()])}catch{notify('Saved. Some lists could not refresh; reload to retry.',true)}
+ try{if(aiReview&&savedCampaign&&typeof onCampaignSaved==='function')onCampaignSaved(savedCampaign);await Promise.all([loadSummary(true),loadContacts(),loadCampaigns()])}catch{notify('Saved. Some lists could not refresh; reload to retry.',true)}
 }
 function parseCSV(text){
   const lines=[];let row=[],field='',quoted=false;
@@ -404,7 +452,7 @@ async function readContactFile(e){const file=e.target.files[0];if(!file)return;c
 $('#dateLabel').textContent=new Date().toLocaleDateString([], {weekday:'long',month:'long',day:'numeric'});
 $$('.nav').forEach(b=>b.onclick=()=>go(b.dataset.view));$$('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
 $('#addContactTop').onclick=$('#quickContact').onclick=()=>openModal('contact','Add contact');
-$('#quickLeadTop').onclick=$('#quickLeadToday').onclick=()=>openModal('quick_lead','Quick lead capture');
+$('#quickLeadTop').onclick=()=>openModal('quick_lead','Quick lead capture');
 $('#quickTask').onclick=$('#addTask').onclick=()=>openModal('task','Add reminder');$('#addCampaign').onclick=()=>openModal('campaign','New campaign draft');
 $('#importContacts').onclick=()=>openModal('import','Import contacts');
 $('#closeModal').onclick=$('#cancelModal').onclick=()=>$('#modal').close();$('#modalForm').onsubmit=saveModal;
@@ -425,9 +473,10 @@ $('#clearContactFilters').onclick=()=>{
   $('#sortFilter').value='updated';
   loadContacts().catch(e=>notify(e.message,true));
 };
-$('#contactsShowMore').onclick=()=>{state.contactsLimit+=50;renderContactsTable()};
-$('#contactsShowAll').onclick=()=>{state.contactsLimit=state.contacts.length;renderContactsTable()};
+$('#contactsShowMore').onclick=()=>{loadMoreContacts()};
+$('#contactsShowAll').onclick=()=>{loadAllContacts()};
 $('#contactRows').onclick=e=>{
+  if(e.target.closest('a'))return;
   const editBtn=e.target.closest('[data-edit]');
   if(editBtn){e.stopPropagation();const c=state.contacts.find(x=>x.id===+editBtn.dataset.edit);if(c)openContact(c);return}
   const archBtn=e.target.closest('[data-archive]');
@@ -505,7 +554,7 @@ const speakReplies=$('#speakReplies');speakReplies.checked=localStorage.getItem(
 async function speakAnswer(text){await runtimeReady;if(!runtime.voice)return;if(!speakReplies.checked||!text)return;try{if(replyAudio)replyAudio.pause();if(replyAudioUrl)URL.revokeObjectURL(replyAudioUrl);const response=await fetch('/api/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||'Spoken replies are unavailable')}replyAudioUrl=URL.createObjectURL(await response.blob());replyAudio=new Audio(replyAudioUrl);await replyAudio.play()}catch(err){speakReplies.checked=false;localStorage.setItem('matt-realty-speak-replies','false');notify(err.message,true)}}
 function renderDiscussion(mode){const history=assistantHistory[mode]||[];$('#assistantAnswer').innerHTML=history.length?history.map(item=>`<div class="chat-turn ${item.role}"><strong>${item.role==='user'?'You':esc(assistantModes[mode].name)}</strong>${esc(item.content).replace(/\n/g,'<br>')}</div>`).join(''):'Start a new local conversation by speaking or typing.'}
 function selectAssistantMode(mode){if(!assistantModes[mode])return;assistantMode=mode;localStorage.setItem('matt-realty-assistant-mode',mode);const config=assistantModes[mode];$$('[data-assistant-mode]').forEach(button=>{const selected=button.dataset.assistantMode===mode;button.classList.toggle('selected',selected);button.setAttribute('aria-checked',String(selected))});$('#assistantModeNote').textContent=config.note;$('#assistantPrompt').placeholder=config.placeholder;$('#assistantSubmit').textContent=mode==='crm'?'Understand CRM request':`Ask ${config.name}`;if(mode==='crm')$('#assistantAnswer').textContent='CRM changes appear here for confirmation before anything is saved.';else renderDiscussion(mode);voiceUi('idle',`Ready for ${config.name}. Hold to talk, or tap once to start.`)}
-async function confirmCommand(token,button){button.disabled=true;button.textContent='Working…';try{const result=await api('/api/command/execute',{method:'POST',body:JSON.stringify({token})});$('#assistantAnswer').innerHTML=`<div class="command-card"><strong>${esc(result.message)}</strong><span class="muted">Completed after your confirmation.</span></div>`;notify(result.message);await Promise.all([loadSummary(),loadTasks(),loadContacts()])}catch(err){button.disabled=false;button.textContent='Confirm and do it';notify(err.message,true)}}
+async function confirmCommand(token,button){button.disabled=true;button.textContent='Working…';try{const result=await api('/api/command/execute',{method:'POST',body:JSON.stringify({token})});$('#assistantAnswer').innerHTML=`<div class="command-card"><strong>${esc(result.message)}</strong><span class="muted">Completed after your confirmation.</span></div>`;notify(result.message);await Promise.all([loadSummary(true),loadTasks(),loadContacts()])}catch(err){button.disabled=false;button.textContent='Confirm and do it';notify(err.message,true)}}
 function renderCommand(result){const confidence=confidenceText(result.confidence);if(result.kind==='confirmation'){const box=$('#assistantAnswer');box.innerHTML=`<div class="command-card"><strong>${esc(result.preview)}</strong><span class="muted">Review this carefully. Nothing has changed yet.</span><br><button class="primary" id="confirmCommand" type="button">Confirm and do it</button>${confidence?`<div class="confidence">${esc(confidence)}</div>`:''}</div>`;$('#confirmCommand').onclick=e=>confirmCommand(result.token,e.currentTarget);return}if(result.kind==='search'){const items=result.results.map(c=>`<div class="command-contact"><strong>${esc(c.first_name)} ${esc(c.last_name)}</strong><span class="muted">${esc(c.type)} · ${esc(c.stage)}${c.phone?' · '+esc(c.phone):''}${c.email?' · '+esc(c.email):''}${address(c)?' · '+esc(address(c)):''}</span></div>`).join('');$('#assistantAnswer').innerHTML=`<div class="command-card"><strong>${result.results.length} contact${result.results.length===1?'':'s'} found</strong>${items||'<span class="muted">No matching contacts.</span>'}${confidence?`<div class="confidence">${esc(confidence)}</div>`:''}</div>`;return}if(result.kind==='answer'){$('#assistantAnswer').textContent=result.answer;return}$('#assistantAnswer').textContent=result.message||'I could not match that request to a safe action.'}
 async function runAssistant(prompt){await runtimeReady;if(!runtime.assistant)return;prompt=String(prompt||'').trim();if(!prompt)return;$('#assistantPrompt').value=prompt;const mode=assistantMode,config=assistantModes[mode],history=mode==='crm'?[]:[...(assistantHistory[mode]||[])];$('#assistantAnswer').textContent=mode==='crm'?'Needle is understanding the CRM request…':`${config.name} is thinking locally…`;try{const result=await api('/api/command/interpret',{method:'POST',body:JSON.stringify({prompt,mode,history})});if(mode!=='crm'&&result.kind==='answer'){assistantHistory[mode].push({role:'user',content:prompt},{role:'assistant',content:result.answer});assistantHistory[mode]=assistantHistory[mode].slice(-12);renderDiscussion(mode)}else renderCommand(result);const spoken=result.kind==='answer'?result.answer:result.kind==='confirmation'?`${result.preview}. Please review and confirm.`:result.kind==='search'?`I found ${result.results.length} matching contacts.`:result.message;await speakAnswer(spoken)}catch(err){$('#assistantAnswer').textContent=err.message;throw err}}
 $('#assistantForm').onsubmit=async e=>{e.preventDefault();try{await runAssistant($('#assistantPrompt').value)}catch{}};
@@ -525,7 +574,7 @@ voiceButton.onclick=e=>{if(e.detail===0)toggleVoice()};
 $$('[data-command-example]').forEach(button=>button.onclick=()=>{$('#assistantPrompt').value=button.dataset.commandExample;$('#assistantPrompt').focus()});
 $$('[data-theme-choice]').forEach(button=>{button.classList.toggle('selected',button.dataset.themeChoice===savedTheme);button.onclick=()=>{const theme=button.dataset.themeChoice;document.documentElement.dataset.theme=theme;localStorage.setItem('matt-realty-theme',theme);$$('[data-theme-choice]').forEach(b=>b.classList.toggle('selected',b===button));notify('Color scheme updated')}});
 
-function registerWebMCP(){if(!runtime||runtime.hosted)return;const mc=document.modelContext;if(!mc?.registerTool)return;const tools=[{name:'list_open_followups',title:'List open follow-ups',description:'Read Matt Realty Desk open reminders.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,untrustedContentHint:true},execute:async()=>({followups:await api('/api/tasks')})},{name:'create_followup',title:'Create follow-up',description:'Create a follow-up reminder in Matt Realty Desk.',inputSchema:{type:'object',properties:{title:{type:'string'},due_at:{type:'string',description:'Date in YYYY-MM-DD format'}},required:['title'],additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:false},execute:async(input)=>{if(!input||typeof input.title!=='string'||!input.title.trim())throw new Error('title is required');const task=await api('/api/tasks',{method:'POST',body:JSON.stringify(input)});await loadSummary();return {id:task.id,status:'created'}}}];for(const tool of tools){try{Promise.resolve(mc.registerTool(tool)).catch(()=>{})}catch{}}}
+function registerWebMCP(){if(!runtime||runtime.hosted)return;const mc=document.modelContext;if(!mc?.registerTool)return;const tools=[{name:'list_open_followups',title:'List open follow-ups',description:'Read Matt Realty Desk open reminders.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,untrustedContentHint:true},execute:async()=>({followups:await api('/api/tasks')})},{name:'create_followup',title:'Create follow-up',description:'Create a follow-up reminder in Matt Realty Desk.',inputSchema:{type:'object',properties:{title:{type:'string'},due_at:{type:'string',description:'Date in YYYY-MM-DD format'}},required:['title'],additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:false},execute:async(input)=>{if(!input||typeof input.title!=='string'||!input.title.trim())throw new Error('title is required');const task=await api('/api/tasks',{method:'POST',body:JSON.stringify(input)});await loadSummary(true);return {id:task.id,status:'created'}}}];for(const tool of tools){try{Promise.resolve(mc.registerTool(tool)).catch(()=>{})}catch{}}}
 function applyRuntime(){
 if(!runtime.hosted){
  $('.system-label').textContent='LOCAL SYSTEM';$('.sidebar-foot .privacy').textContent='Private on this HP';
@@ -534,11 +583,32 @@ if(!runtime.hosted){
 }
 $('.system-label').textContent='CLOUD CRM';$('.sidebar-foot .privacy').textContent='Private Cloudflare CRM';$('.status-chip').textContent='Ready';
 $('#contactsEmpty').textContent='No contacts yet. Add your first contact.';
-$('#helpStorage').innerHTML='<li>Records are stored privately in Cloudflare D1 behind Access sign-in.</li><li>Download a full JSON snapshot of contacts, reminders, activity and campaign drafts anytime. D1 Time Travel provides point-in-time recovery.</li><li>Keep snapshots privately off Cloudflare. There is no automatic off-machine sync.</li><li>Email sending is off. Campaigns remain drafts until you copy or open them in your email app.</li><li>Export CSV includes contacts only, not a full backup.</li>';
+$('#helpStorage').innerHTML='<li>Records stay in your private cloud workspace. Only the people you signed in can open this desk.</li><li>Download a full snapshot of contacts, reminders, activity and campaign drafts anytime, and keep the copy somewhere private.</li><li>There is no automatic off-site sync, so download a snapshot after big changes.</li><li>Email sending is off. Campaigns remain drafts until you copy or open them in your email app.</li><li>Export CSV includes contacts only, not a full backup.</li>';
 $('#backupNow').textContent='Download full snapshot';$$('.local-only').forEach(el=>el.hidden=true);
 $('#assistantView .eyebrow').textContent='Optional assistant';$('#assistantView h2').textContent='Assistant unavailable in this hosted setup';$('#assistantModeNote').textContent='Local AI and voice need the local computer. Contacts, reminders and campaign drafts work here without them.';$('#assistantAnswer').textContent='Use Contacts to edit people, Follow-ups to set reminders, and Campaigns to write drafts. Nothing sends email.';$$('#assistantView button, #assistantView textarea, #assistantView input').forEach(el=>el.disabled=true);$('#voiceStatus').textContent='Local AI and voice are unavailable here.';
 }
 async function start(){await runtimeReady;applyRuntime();registerWebMCP();const requestedView=new URLSearchParams(location.search).get('view');if(['today','command','contacts','followups','campaigns','assistant','help'].includes(requestedView))go(requestedView);await loadSummary();}
 start().catch(e=>{$('.status-chip').textContent='Unavailable';notify(e.message,true)});
 
+function completedTaskHtml(tasks){
+  if(!tasks.length)return '<p class="empty">Nothing completed yet. Finished reminders collect here so you can look back at what got done.</p>';
+  return tasks.map(t=>{
+    const contact=t.contact_id?contactById(t.contact_id):null;
+    return `<div class="list-item"><div class="list-main"><strong>${esc(t.title)}</strong><span>${t.contact_name?esc(t.contact_name)+' · ':''}Completed ${date(t.completed_at)}</span>${contact?`<div class="item-actions">${quickReachLinks(contact)}</div>`:''}</div></div>`;
+  }).join('');
+}
+$('#showCompletedTasks').onchange=async()=>{
+  const toggle=$('#showCompletedTasks');
+  if(toggle.checked){
+    toggle.disabled=true;
+    try{
+      const done=await api('/api/tasks?completed=1');
+      $('#taskList').innerHTML=completedTaskHtml(done);
+    }catch(error){
+      toggle.checked=false;notify(error.message,true);
+    }finally{toggle.disabled=false}
+  }else{
+    loadTasks().catch(e=>notify(e.message,true));
+  }
+};
 $('#contactStatus').onchange=async()=>{try{if($('#contactStatus').value==='1')populateTypeFilter(await api('/api/contacts?archived=1'));await loadContacts()}catch(e){notify(e.message,true)}};

@@ -30,6 +30,11 @@ body:before {
 button, input, select, textarea { font: inherit; }
 button, .button { cursor: pointer; }
 
+/* Keyboard visibility everywhere */
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 6px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: 0; }
+.nav svg { flex: 0 0 20px; }
+
 /* Sidebar */
 .sidebar {
   position: sticky;
@@ -165,7 +170,7 @@ h2 {
 .eyebrow, .mission-kicker {
   text-transform: uppercase;
   letter-spacing: .14em;
-  font-size: .66rem;
+  font-size: .7rem;
   font-weight: 850;
   color: var(--green2);
   margin: 0 0 6px;
@@ -308,7 +313,7 @@ h2 {
   margin-top: 5px;
   font-variant-numeric: tabular-nums;
 }
-.stats small { color: var(--muted); font-size: .74rem; }
+.stats small { color: var(--muted); font-size: .78rem; }
 
 /* Panels & lists */
 .grid.two {
@@ -358,6 +363,15 @@ h2 {
 .item-actions button, .item-actions a {
   min-height: 40px;
   font-size: .92rem;
+}
+/* Communication shortcuts read differently from state actions */
+.item-actions a, .row-actions a {
+  color: var(--green2);
+  border-color: color-mix(in srgb, var(--green) 32%, var(--line));
+}
+.item-actions a:hover, .row-actions a:hover {
+  border-color: var(--green);
+  color: var(--green);
 }
 
 .row-head {
@@ -433,7 +447,7 @@ th, td {
   vertical-align: middle;
 }
 th {
-  font-size: .7rem;
+  font-size: .75rem;
   text-transform: uppercase;
   letter-spacing: .09em;
   color: var(--muted);
@@ -442,18 +456,19 @@ tbody tr { cursor: pointer; }
 tbody tr:hover { background: var(--hover); }
 .contact-sub {
   display: block;
-  font-size: .8rem;
+  font-size: .84rem;
   color: var(--muted);
   margin-top: 2px;
+  line-height: 1.4;
 }
 .pill {
   display: inline-block;
   background: var(--soft);
   color: var(--green2);
   border: 1px solid color-mix(in srgb, var(--green) 22%, transparent);
-  padding: 4px 9px;
+  padding: 4px 10px;
   border-radius: 99px;
-  font-size: .74rem;
+  font-size: .78rem;
   font-weight: 750;
   white-space: nowrap;
 }
@@ -463,18 +478,29 @@ tbody tr:hover { background: var(--hover); }
   background: color-mix(in srgb, var(--gold) 10%, var(--paper));
 }
 .quiet-pill.cold {
-  color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
-  background: color-mix(in srgb, var(--danger) 10%, var(--paper));
+  color: #ffb1bf;
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 14%, var(--paper));
 }
 .row-actions {
   display: flex;
   gap: 6px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 /* Follow-ups & Campaigns */
 #taskList { padding: 12px 24px; color: var(--ink); }
+.history-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: .88rem;
+  cursor: pointer;
+  min-height: 40px;
+}
+.history-toggle input { accent-color: var(--green); width: 17px; height: 17px; }
 .safety {
   border-left: 3px solid var(--gold);
   background: color-mix(in srgb, var(--gold) 8%, var(--paper));
@@ -859,4 +885,14 @@ dialog::backdrop {
   .desk-welcome { align-items: flex-start; flex-direction: column; }
   .group-controls { grid-template-columns: 1fr; }
   .group-selected > div { align-items: flex-start; flex-direction: column; }
+}
+
+/* Respect reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *, *:before, *:after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

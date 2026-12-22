@@ -187,10 +187,29 @@ export async function handleApi(request, env) {
                     sql += " AND date(COALESCE(NULLIF(last_contact_at,''), created_at)) <= date(?)";
                     args.push(cutoff);
                 }
+                const limitRaw = url.searchParams.get('limit');
+                let limit = 0, offset = 0;
+                if (limitRaw !== null) {
+                    if (!/^[1-9]\d*$/.test(limitRaw) || Number(limitRaw) > 200) fail('limit must be between 1 and 200');
+                    limit = Number(limitRaw);
+                    const offsetRaw = url.searchParams.get('offset') || '0';
+                    if (!/^\d+$/.test(offsetRaw) || Number(offsetRaw) > 100000) fail('offset must be a valid row number');
+                    offset = Number(offsetRaw);
+                }
+                if (limit) {
+                    const count = await first(DB, sql.replace('SELECT *', 'SELECT COUNT(*) AS n'), args);
+                    const rows = await all(DB, `${sql} ${orderBy} LIMIT ? OFFSET ?`, [...args, limit, offset]);
+                    return json(rows, 200, { 'X-Total-Count': String(count.n) });
+                }
                 return json(await all(DB, `${sql} ${orderBy}`, args));
             }
-            if (path === '/api/tasks')
-                return json(await all(DB, "SELECT t.*,trim(c.first_name||' '||c.last_name) AS contact_name FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id WHERE t.completed_at IS NULL ORDER BY due_at IS NULL,due_at,t.id DESC"));
+            if (path === '/api/tasks') {
+                const completed = url.searchParams.get('completed') === '1';
+                const sql = completed
+                    ? 'SELECT t.*,trim(c.first_name||\' \'||c.last_name) AS contact_name FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id WHERE t.completed_at IS NOT NULL ORDER BY t.completed_at DESC LIMIT 200'
+                    : 'SELECT t.*,trim(c.first_name||\' \'||c.last_name) AS contact_name FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id WHERE t.completed_at IS NULL ORDER BY due_at IS NULL,due_at,t.id DESC';
+                return json(await all(DB, sql));
+            }
             if(path==='/api/campaigns/audience')return json(audienceRows(await all(DB,`SELECT ${AUDIENCE_COLUMNS} FROM contacts ORDER BY first_name,last_name,id`)));
             const receipt=/^\/api\/campaigns\/batches\/([^/]+)$/.exec(path);if(receipt){const saved=await batchReceipt(DB,receipt[1]);return saved?json(saved):json({error:'No saved group found.'},404)}
             if (path === '/api/campaigns')
