@@ -13,30 +13,70 @@
   <aside class="sidebar">
     <div class="brand">
       <img src="/favicon.svg" alt="">
-      <div><strong>Matt Realty</strong><span>Relationship Command</span></div>
+      <div><strong>Matt Realty</strong><span>Realtor Command Desk</span></div>
     </div>
     <nav aria-label="Main navigation">
-      <button class="nav active" data-view="today">⌂ <span>Today</span></button>
-      <button class="nav" data-view="command" aria-label="Command Center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 19V9m8 10V4m8 15v-7"/></svg><span>Command Center</span></button>
-      <button class="nav" data-view="contacts">♙ <span>Contacts</span></button>
-      <button class="nav" data-view="followups">✓ <span>Follow-ups</span></button>
-      <button class="nav" data-view="campaigns">✉ <span>Campaigns</span></button>
-      <button class="nav" data-view="assistant">✦ <span>Assistant</span></button>
-      <button class="nav" data-view="help">? <span>Help</span></button>
+      <button class="nav active" data-view="today" type="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9.5 20v-6h5v6"/></svg>
+        <span>Today</span>
+        <span class="nav-badge" id="navTodayBadge" hidden></span>
+      </button>
+      <button class="nav" data-view="pipeline" type="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>
+        <span>Pipeline</span>
+        <span class="nav-badge" id="navPipelineBadge" hidden></span>
+      </button>
+      <button class="nav" data-view="contacts" type="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16.5 6.5a3 3 0 0 1 0 5.5"/><path d="M18 14.5c1.8.6 3 2.1 3 4.5"/></svg>
+        <span>Contacts</span>
+      </button>
+      <button class="nav" data-view="followups" type="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12.2 2.4 2.4 4.8-5.2"/></svg>
+        <span>Follow-ups</span>
+      </button>
+      <button class="nav" data-view="campaigns" data-mobile-secondary="1" type="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>
+        <span>Campaigns</span>
+      </button>
+      <button class="nav" data-view="command" data-mobile-secondary="1" aria-label="Command Center" type="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 19V9m8 10V4m8 15v-7"/></svg>
+        <span>Command Center</span>
+      </button>
+      <button class="nav" data-view="assistant" data-mobile-secondary="1" type="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 3v3m-1.5-1.5h3"/></svg>
+        <span>Assistant</span>
+      </button>
+      <button class="nav" data-view="help" data-mobile-secondary="1" type="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .8c0 1.7-2.5 2-2.5 3.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>
+        <span>Help</span>
+      </button>
+      <button class="nav mobile-only-nav" id="mobileMoreBtn" type="button" aria-label="More views">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>
+        <span>More</span>
+      </button>
     </nav>
     <div class="sidebar-foot">
+      <button type="button" class="shortcut-hint" id="sidebarPaletteBtn">
+        <span>Quick Jump</span>
+        <span class="kbd">⌘K</span>
+      </button>
       <span class="system-label">PRIVATE CRM</span>
       <div class="privacy"><span class="dot"></span> Private workspace</div>
     </div>
   </aside>
 
   <main>
-    <header>
-      <div>
-        <p class="eyebrow" id="dateLabel"></p>
+    <header class="topbar">
+      <div class="topbar-left">
+        <p class="topbar-date" id="dateLabel"></p>
         <h1 id="pageTitle">Today</h1>
       </div>
       <div class="header-actions">
+        <button type="button" class="cmd-trigger" id="openCommandPalette" aria-label="Open quick jump command palette">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+          <span class="cmd-label">Search or jump…</span>
+          <span class="kbd">⌘K</span>
+        </button>
         <span class="status-chip"><i></i> Ready</span>
         <button class="ghost" id="quickLeadTop" type="button">+ Quick lead</button>
         <button class="primary" id="addContactTop" type="button">+ Add contact</button>
@@ -44,82 +84,188 @@
     </header>
     <div id="notice" role="status" aria-live="polite"></div>
 
+    <!-- TODAY: Daily Power Hour Command Queue -->
     <section class="view active" id="todayView">
-      <div class="mission-strip">
-        <div>
-          <span class="mission-kicker">YOUR RELATIONSHIP DESK</span>
-          <strong>Who should I contact today?</strong>
-          <p id="deskTimezone" class="muted"></p>
-        </div>
-      </div>
-
       <div class="stats">
-        <article data-signal="teal" data-stat-jump="contacts" tabindex="0" role="button" aria-label="View all current contacts">
-          <span>People</span>
-          <strong id="statContacts">—</strong>
-          <small>Current contacts</small>
-        </article>
-        <article data-signal="violet" data-stat-jump="active" tabindex="0" role="button" aria-label="View active clients">
-          <span>Active clients</span>
-          <strong id="statActive">—</strong>
-          <small>Active or under contract</small>
-        </article>
-        <article data-signal="gold" data-stat-jump="due" tabindex="0" role="button" aria-label="Jump to follow-ups due today">
-          <span>Due today</span>
+        <article data-signal="rose" data-stat-jump="overdue" tabindex="0" role="button" aria-label="Focus overdue and due today follow-ups">
+          <div class="stat-top"><span>Power Hour Queue</span><i class="stat-dot"></i></div>
           <strong id="statDue">—</strong>
-          <small>Follow-ups and reminders</small>
+          <small id="statOverdueSub">Due today · <span id="statFollowups">0</span> overdue</small>
         </article>
-        <article data-signal="rose" data-stat-jump="overdue" tabindex="0" role="button" aria-label="Jump to overdue follow-ups">
-          <span>Overdue</span>
-          <strong id="statFollowups">—</strong>
-          <small>Follow-ups and reminders</small>
+        <article data-signal="violet" data-stat-jump="active" tabindex="0" role="button" aria-label="View active clients and hot leads">
+          <div class="stat-top"><span>Active Clients</span><i class="stat-dot"></i></div>
+          <strong id="statActive">—</strong>
+          <small id="statHotLeadsSub">Active or under contract</small>
+        </article>
+        <article data-signal="teal" data-stat-jump="pipeline" tabindex="0" role="button" aria-label="Open deal pipeline">
+          <div class="stat-top"><span>Active Volume</span><i class="stat-dot"></i></div>
+          <strong id="statVolume">—</strong>
+          <small id="statGciSub">Est. GCI —</small>
+        </article>
+        <article data-signal="gold" data-stat-jump="contacts" tabindex="0" role="button" aria-label="View all current contacts">
+          <div class="stat-top"><span>Relationship Desk</span><i class="stat-dot"></i></div>
+          <strong id="statContacts">—</strong>
+          <small id="deskTimezone">Total active contacts</small>
         </article>
       </div>
 
-      <div class="section-actions">
-        <p>Open a person, log a call or note, or reschedule a reminder in one click.</p>
+      <div class="power-bar">
+        <div class="power-tabs" role="tablist" aria-label="Power Hour focus">
+          <button type="button" class="power-tab active" data-power-tab="all" role="tab" aria-selected="true">All Focus <span class="count" id="powerCountAll">0</span></button>
+          <button type="button" class="power-tab" data-power-tab="hot" role="tab" aria-selected="false">Speed-to-Lead <span class="count" id="powerCountHot">0</span></button>
+          <button type="button" class="power-tab" data-power-tab="closings" role="tab" aria-selected="false">Closings <span class="count" id="powerCountClosings">0</span></button>
+          <button type="button" class="power-tab" data-power-tab="sphere" role="tab" aria-selected="false">Sphere &amp; Cooling <span class="count" id="powerCountSphere">0</span></button>
+        </div>
         <div class="action-group">
           <button class="ghost" id="quickLeadToday" type="button">+ Quick lead</button>
-          <button class="primary" id="quickTask" type="button">+ Add a reminder</button>
+          <button class="ghost" id="quickDealToday" type="button">+ New deal</button>
+          <button class="primary" id="quickTask" type="button">+ Add reminder</button>
         </div>
       </div>
 
-      <div class="grid two">
-        <section class="panel" id="todayTasksPanel">
-          <h2>Due today</h2>
-          <div id="todayTasks" class="list" aria-live="polite">Loading reminders…</div>
-        </section>
-        <section class="panel" id="overdueTasksPanel">
-          <h2>Overdue</h2>
-          <div id="overdueTasks" class="list">Loading reminders…</div>
-        </section>
-        <section class="panel">
-          <h2>Next seven days</h2>
-          <div id="upcomingTasks" class="list">Loading reminders…</div>
-        </section>
-        <section class="panel" id="occasionsPanel">
-          <h2>Upcoming occasions</h2>
-          <p class="muted">Birthdays and home anniversaries in the next 30 days.</p>
-          <div id="upcomingOccasions" class="list">Loading occasions…</div>
-        </section>
-        <section class="panel">
-          <h2>Recent contacts</h2>
-          <p class="muted">Most recently updated saved contacts.</p>
-          <div id="recentContacts" class="list">Loading contacts…</div>
-          <button class="ghost" id="quickContact" type="button">+ Add a contact</button>
-        </section>
-        <section class="panel">
-          <h2>Drafts to review</h2>
-          <div id="todayCampaigns" class="list">Loading drafts…</div>
-        </section>
-        <section class="panel" id="unscheduledPanel" hidden>
-          <h2>No date chosen</h2>
-          <div id="unscheduledTasks" class="list"></div>
-        </section>
+      <div class="today-layout">
+        <div class="today-main-col">
+          <section class="panel" id="speedToLeadPanel" hidden>
+            <div class="panel-head">
+              <h2>Speed-to-Lead</h2>
+              <span class="pulse-pill fresh" id="speedLeadBadge">0 new</span>
+            </div>
+            <p class="panel-sub">New leads waiting for their first touchpoint. Call, text, or send a warm intro in one click.</p>
+            <div id="speedToLeadList" class="list"></div>
+          </section>
+
+          <section class="panel" id="overdueTasksPanel">
+            <div class="panel-head">
+              <h2>Overdue</h2>
+              <span class="pulse-pill due" id="overdueBadge">0</span>
+            </div>
+            <div id="overdueTasks" class="list">Loading reminders…</div>
+          </section>
+
+          <section class="panel" id="todayTasksPanel">
+            <div class="panel-head">
+              <h2>Due today</h2>
+              <span class="pill" id="todayBadge">0</span>
+            </div>
+            <div id="todayTasks" class="list" aria-live="polite">Loading reminders…</div>
+          </section>
+
+          <section class="panel" id="upcomingTasksPanel">
+            <div class="panel-head">
+              <h2>Next 7 days</h2>
+              <button type="button" class="link" data-go="followups">All follow-ups</button>
+            </div>
+            <div id="upcomingTasks" class="list">Loading reminders…</div>
+          </section>
+
+          <section class="panel" id="unscheduledPanel" hidden>
+            <h2>No date chosen</h2>
+            <div id="unscheduledTasks" class="list"></div>
+          </section>
+        </div>
+
+        <div class="today-side-col">
+          <section class="panel" id="closingsPanel">
+            <div class="panel-head">
+              <h2>Active transactions &amp; closings</h2>
+              <button type="button" class="link" data-go="pipeline">Open pipeline</button>
+            </div>
+            <div id="closingsCountdown" class="list">Loading deals…</div>
+          </section>
+
+          <section class="panel" id="spherePanel">
+            <div class="panel-head">
+              <h2>Sphere check-ins</h2>
+              <button type="button" class="link" id="jumpCoolingContacts">See all cooling</button>
+            </div>
+            <p class="panel-sub">Relationships going quiet (14+ days since last touch).</p>
+            <div id="sphereCheckins" class="list">Loading sphere…</div>
+          </section>
+
+          <section class="panel" id="occasionsPanel">
+            <div class="panel-head">
+              <h2>Upcoming occasions</h2>
+              <span class="muted">Next 30 days</span>
+            </div>
+            <div id="upcomingOccasions" class="list">Loading occasions…</div>
+          </section>
+
+          <section class="panel" id="recentContactsPanel">
+            <div class="panel-head">
+              <h2>Recent contacts</h2>
+              <button class="link" id="quickContact" type="button">+ Add contact</button>
+            </div>
+            <div id="recentContacts" class="list">Loading contacts…</div>
+          </section>
+
+          <section class="panel" id="todayCampaignsPanel">
+            <div class="panel-head">
+              <h2>Drafts to review</h2>
+              <button type="button" class="link" data-go="campaigns">All drafts</button>
+            </div>
+            <div id="todayCampaigns" class="list">Loading drafts…</div>
+          </section>
+        </div>
       </div>
     </section>
 
+    <!-- PIPELINE: Visual Realtor Deal Board & Transaction Tracker -->
+    <section class="view" id="pipelineView">
+      <div class="pipeline-summary" id="pipelineSummary">
+        <div class="pipeline-metric">
+          <span>Active Deals</span>
+          <strong id="pipeActiveCount">0</strong>
+          <small id="pipeSideSplit">Buyers &amp; Sellers</small>
+        </div>
+        <div class="pipeline-metric">
+          <span>Active Volume</span>
+          <strong id="pipeVolume">$0</strong>
+          <small>Excludes closed deals</small>
+        </div>
+        <div class="pipeline-metric">
+          <span>Estimated GCI</span>
+          <strong id="pipeGci">$0</strong>
+          <small>Based on deal commission %</small>
+        </div>
+        <div class="pipeline-metric">
+          <span>Closing Next 30 Days</span>
+          <strong id="pipeClosingSoon">0</strong>
+          <small>Track inspection &amp; appraisal</small>
+        </div>
+      </div>
+
+      <div class="pipeline-toolbar">
+        <div class="action-group">
+          <input id="pipelineSearch" type="search" placeholder="Filter deals by address, area, or client…">
+          <select id="pipelineSideFilter" aria-label="Filter deals by side">
+            <option value="">All sides</option>
+            <option value="Buyer">Buyers</option>
+            <option value="Seller">Sellers</option>
+            <option value="Dual">Dual</option>
+            <option value="Lease">Lease</option>
+          </select>
+        </div>
+        <div class="action-group">
+          <button type="button" class="primary" id="addDealBtn">+ New deal</button>
+        </div>
+      </div>
+
+      <div class="pipeline-board" id="pipelineBoard" aria-label="Deal stages board"></div>
+    </section>
+
+    <!-- CONTACTS: Smart Segments + Relationship Pulse -->
     <section class="view" id="contactsView">
+      <div class="segment-bar" id="contactSegments" role="group" aria-label="Smart contact segments">
+        <button type="button" class="segment-pill active" data-segment="all">All <span data-seg-count="all">0</span></button>
+        <button type="button" class="segment-pill" data-segment="hot">Hot Leads <span data-seg-count="hot">0</span></button>
+        <button type="button" class="segment-pill" data-segment="buyers">Active Buyers <span data-seg-count="buyers">0</span></button>
+        <button type="button" class="segment-pill" data-segment="sellers">Active Sellers <span data-seg-count="sellers">0</span></button>
+        <button type="button" class="segment-pill" data-segment="contract">Under Contract <span data-seg-count="contract">0</span></button>
+        <button type="button" class="segment-pill" data-segment="cooling">Cooling 14d+ <span data-seg-count="cooling">0</span></button>
+        <button type="button" class="segment-pill" data-segment="past">Past Clients <span data-seg-count="past">0</span></button>
+        <button type="button" class="segment-pill" data-segment="referrals">Referral Partners <span data-seg-count="referrals">0</span></button>
+      </div>
+
       <div class="toolbar">
         <input id="contactSearch" type="search" placeholder="Search name, phone, email, or address (press /)">
         <select id="contactStatus" aria-label="Contact list">
@@ -146,6 +292,7 @@
         </select>
         <select id="ageFilter" aria-label="Filter by time since last contact">
           <option value="">Any quiet time</option>
+          <option value="14">14+ days quiet</option>
           <option value="30">30+ days quiet</option>
           <option value="60">60+ days quiet</option>
           <option value="90">90+ days quiet</option>
@@ -165,46 +312,56 @@
         <button type="button" class="link" id="clearContactFilters" hidden>Clear filters</button>
       </div>
 
-      <div class="panel table-wrap">
+      <div class="panel table-wrap desktop-table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Stage</th>
-              <th>Type</th>
-              <th>Last contact</th>
+              <th>Contact</th>
+              <th>Stage &amp; Type</th>
+              <th>Pulse</th>
               <th>Next follow-up</th>
               <th>Phone / email</th>
-              <th>Actions</th>
+              <th>Quick actions</th>
             </tr>
           </thead>
           <tbody id="contactRows"></tbody>
         </table>
-        <div id="contactsEmpty" class="empty">No contacts yet. Add the first real person when Matt is ready.</div>
-        <div id="contactsPager" class="contacts-pager" hidden>
-          <button type="button" class="ghost" id="contactsShowMore">Show 50 more</button>
-          <button type="button" class="link" id="contactsShowAll">Show all</button>
-        </div>
+        <div id="contactsEmpty" class="empty">No contacts yet. Add your first contact to get started.</div>
+      </div>
+
+      <div id="mobileContactCards" class="mobile-contact-cards"></div>
+
+      <div id="contactsPager" class="contacts-pager" hidden>
+        <button type="button" class="ghost" id="contactsShowMore">Show 50 more</button>
+        <button type="button" class="link" id="contactsShowAll">Show all</button>
       </div>
     </section>
 
+    <!-- FOLLOW-UPS -->
     <section class="view" id="followupsView">
       <div class="section-actions">
-        <p>Calls, notes, and reminders in one short list.</p>
+        <div class="power-tabs" role="tablist" aria-label="Follow-up filter">
+          <button type="button" class="power-tab active" data-followup-tab="open" role="tab" aria-selected="true">Open</button>
+          <button type="button" class="power-tab" data-followup-tab="overdue" role="tab" aria-selected="false">Overdue</button>
+          <button type="button" class="power-tab" data-followup-tab="today" role="tab" aria-selected="false">Due Today</button>
+          <button type="button" class="power-tab" data-followup-tab="completed" role="tab" aria-selected="false">Completed</button>
+        </div>
         <button class="primary" id="addTask" type="button">+ Add reminder</button>
       </div>
-      <div id="taskList" class="panel list empty">No open reminders.</div>
+      <div id="taskList" class="panel list">No open reminders.</div>
     </section>
 
+    <!-- CAMPAIGNS -->
     <section class="view" id="campaignsView">
-      <div class="safety">Campaigns stay as drafts here. Nothing is sent automatically.</div>
+      <div class="safety">Campaigns stay as drafts here. Nothing is sent automatically until you copy or open it in your email app.</div>
       <div class="section-actions">
-        <p>Prepare newsletters, check-ins, email lists, or postal mailers.</p>
+        <p>Prepare newsletters, sphere check-ins, email lists, or postal mailers.</p>
         <button class="primary" id="addCampaign" type="button">+ New draft</button>
       </div>
       <div id="campaignList" class="cards"></div>
     </section>
 
+    <!-- ASSISTANT -->
     <section class="view" id="assistantView">
       <div class="grid assistant-grid">
         <section class="panel">
@@ -220,10 +377,10 @@
           <form id="assistantForm">
             <textarea id="assistantPrompt" rows="6" placeholder="Ask a question or talk through an idea."></textarea>
             <div class="assistant-actions">
-              <button class="voice-button" id="voiceCommand" type="button" aria-pressed="false">🎙 Speak to General Assistant</button>
+              <button class="voice-button" id="voiceCommand" type="button" aria-pressed="false">Speak to General Assistant</button>
               <button class="primary" id="assistantSubmit" type="submit">Ask General Assistant</button>
             </div>
-            <label class="speech-toggle"><input id="speakReplies" type="checkbox" checked> <span>🔊 Read answers aloud</span></label>
+            <label class="speech-toggle"><input id="speakReplies" type="checkbox" checked> <span>Read answers aloud</span></label>
             <span class="voice-status muted" id="voiceStatus" role="status" aria-live="polite">Ready. Hold to talk, or tap once to start.</span>
           </form>
           <div class="command-examples">
@@ -242,20 +399,29 @@
       </div>
     </section>
 
+    <!-- COMMAND CENTER -->
     <section class="view" id="commandView" aria-label="Command Center"><p>Loading Command Center…</p></section>
 
+    <!-- HELP -->
     <section class="view" id="helpView">
       <div class="grid two">
         <section class="panel">
-          <p class="eyebrow">Five-minute guide</p>
           <h2>Quick walkthrough</h2>
-          <p class="muted">See the Today screen, daily routine, shortcuts, imports, and safe assistant use.</p>
+          <p class="muted">See the Today screen, daily routine, keyboard shortcuts, imports, and safe assistant use.</p>
           <a class="button primary" href="/quick-start.html">Open quick walkthrough</a>
         </section>
+        <section class="panel">
+          <h2>Keyboard shortcuts</h2>
+          <dl>
+            <dt><span class="kbd">⌘K</span> / <span class="kbd">Ctrl+K</span></dt><dd>Quick Jump Command Palette (contacts, deals, tasks, actions)</dd>
+            <dt><span class="kbd">/</span></dt><dd>Jump straight to Contacts search</dd>
+            <dt><span class="kbd">n</span></dt><dd>Capture a quick lead from anywhere</dd>
+            <dt><span class="kbd">g</span> then <span class="kbd">t</span> / <span class="kbd">p</span> / <span class="kbd">c</span></dt><dd>Jump to Today, Pipeline, or Contacts</dd>
+          </dl>
+        </section>
         <section class="panel hosted-only" id="calendarFeedPanel">
-          <p class="eyebrow">Reminders beyond the app</p>
           <h2>Calendar feed</h2>
-          <p class="muted">Send open reminders, follow-ups, and occasions to Apple Calendar, Google Calendar, or Outlook. Read-only.</p>
+          <p class="muted">Subscribe to open reminders, follow-ups, occasions, and deal closings in Apple Calendar, Google Calendar, or Outlook. Read-only.</p>
           <div class="item-actions">
             <button type="button" class="primary" id="downloadIcs">Download .ics file</button>
             <button type="button" class="ghost" id="showFeedUrl">Show private link</button>
@@ -266,7 +432,6 @@
           <p class="muted">Download .ics works immediately while signed in. Subscribing by URL from a calendar app requires allowing the feed path in Cloudflare Access.</p>
         </section>
         <section class="panel local-only">
-          <p class="eyebrow">Computer additions</p>
           <h2>Helpful Omarchy plugins</h2>
           <p class="muted">Review the four additions chosen for this HP, plus the options we are saving for later.</p>
           <a class="button ghost" href="/plugin-guide.html">Review plugins</a>
@@ -285,11 +450,11 @@
           <h2>Appearance</h2>
           <p class="muted">Choose a look. This choice stays on this browser.</p>
           <div class="themes" role="group" aria-label="Color scheme">
-            <button data-theme-choice="command"><span class="swatch command"></span>Mission Control</button>
-            <button data-theme-choice="blue"><span class="swatch blue"></span>Coastal blue</button>
-            <button data-theme-choice="charcoal"><span class="swatch charcoal"></span>Charcoal</button>
-            <button data-theme-choice="plum"><span class="swatch plum"></span>Plum</button>
-            <button data-theme-choice="forest"><span class="swatch forest"></span>Forest</button>
+            <button type="button" data-theme-choice="command"><span class="swatch command"></span>Mission Control</button>
+            <button type="button" data-theme-choice="blue"><span class="swatch blue"></span>Coastal blue</button>
+            <button type="button" data-theme-choice="charcoal"><span class="swatch charcoal"></span>Charcoal</button>
+            <button type="button" data-theme-choice="plum"><span class="swatch plum"></span>Plum</button>
+            <button type="button" data-theme-choice="forest"><span class="swatch forest"></span>Forest</button>
           </div>
         </section>
         <section class="panel">
@@ -310,6 +475,80 @@
       </div>
     </section>
   </main>
+
+  <!-- Slide-Over Contact Intelligence Drawer -->
+  <div id="contactDrawerBackdrop" class="drawer-backdrop" aria-hidden="true"></div>
+  <aside id="contactDrawer" class="drawer" aria-label="Contact intelligence drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <div class="drawer-head-main">
+        <div class="drawer-name-row">
+          <h2 id="drawerName">Contact</h2>
+          <span id="drawerPulse"></span>
+        </div>
+        <div class="drawer-sub" id="drawerMeta"></div>
+      </div>
+      <button type="button" class="icon" id="closeContactDrawer" aria-label="Close contact drawer">×</button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <!-- Command Palette -->
+  <dialog id="cmdPalette" class="palette-dialog" aria-label="Quick jump command palette">
+    <div class="palette-head">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+      <input id="paletteInput" type="search" placeholder="Jump to contact, deal, reminder, or action…" autocomplete="off">
+      <span class="kbd">ESC</span>
+    </div>
+    <div id="paletteResults" class="palette-results" role="listbox"></div>
+    <div class="palette-foot">
+      <span>↑↓ navigate · ↵ open · esc close</span>
+      <span id="paletteCount"></span>
+    </div>
+  </dialog>
+
+  <!-- Quick Personalized Outreach Dialog -->
+  <dialog id="outreachDialog" class="outreach-dialog" aria-labelledby="outreachTitle">
+    <div class="modal-head">
+      <div>
+        <h2 id="outreachTitle">Quick Outreach</h2>
+        <p class="muted" id="outreachRecipientMeta" style="margin:2px 0 0"></p>
+      </div>
+      <button type="button" class="icon" id="closeOutreach" aria-label="Close">×</button>
+    </div>
+    <div id="outreachScripts" class="outreach-scripts" role="tablist"></div>
+    <div class="form-grid">
+      <div class="field full">
+        <label for="outreachSubject">Subject (for email)</label>
+        <input id="outreachSubject" type="text" maxlength="300">
+      </div>
+      <div class="field full">
+        <label for="outreachBody">Personalized message (ready to send or copy)</label>
+        <textarea id="outreachBody" rows="7" maxlength="5000"></textarea>
+      </div>
+    </div>
+    <div class="modal-actions" id="outreachActions">
+      <button type="button" class="ghost" id="outreachSaveDraft">Save draft</button>
+      <a class="button ghost" id="outreachSmsLink" hidden>Open Text</a>
+      <a class="button ghost" id="outreachMailLink" hidden>Open Email</a>
+      <button type="button" class="ghost" id="outreachCopyLog">Copy &amp; Log Touch</button>
+      <button type="button" class="primary" id="outreachCopy">Copy Message</button>
+    </div>
+  </dialog>
+
+  <!-- Mobile More Sheet -->
+  <dialog id="mobileMoreDialog" class="mobile-more-dialog" aria-labelledby="mobileMoreTitle">
+    <div class="modal-head">
+      <h2 id="mobileMoreTitle">More Workspace</h2>
+      <button type="button" class="icon" id="closeMobileMore" aria-label="Close">×</button>
+    </div>
+    <div class="mobile-more-list">
+      <button type="button" class="ghost" data-mobile-go="campaigns">Campaigns &amp; Templates</button>
+      <button type="button" class="ghost" data-mobile-go="command">Command Center (Social)</button>
+      <button type="button" class="ghost" data-mobile-go="assistant">Writing Assistant</button>
+      <button type="button" class="ghost" data-mobile-go="help">Help, Calendar &amp; Themes</button>
+      <button type="button" class="primary" id="mobileMorePalette">Quick Jump Search</button>
+    </div>
+  </dialog>
 
   <dialog id="unsavedConfirm" aria-labelledby="unsavedConfirmTitle">
     <h2 id="unsavedConfirmTitle">Leave without saving contact edits?</h2>
@@ -346,6 +585,7 @@
 
   <script src="/today.js"></script>
   <script src="/app.js"></script>
+  <script src="/desk-10x.js"></script>
   <script src="/desk-templates.js"></script>
   <script src="/desk-personalization.js"></script>
   <script src="/hosted-assistant.js"></script>

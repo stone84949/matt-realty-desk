@@ -4,9 +4,15 @@ import {handleAssistant,assistantUsage} from './assistant.mjs';
 import {validCalendarToken,handleCalendarFeed} from './calendar.mjs';
 import { verifyAccess, validWriteRequest } from './auth.mjs';
 import { handleApi } from './api.mjs';
-function secure(response) {
+const CACHEABLE_ASSET = /\.(?:css|js|mjs|svg|webp|json|png|woff2)$/i;
+function secure(response, cacheStatic = false) {
     const headers = new Headers(response.headers);
-    headers.set('Cache-Control', 'no-store');
+    if (cacheStatic && response.status === 200) {
+        headers.set('Cache-Control', 'private, max-age=300, must-revalidate');
+        headers.set('Vary', 'Cookie, Cf-Access-Jwt-Assertion');
+    } else {
+        headers.set('Cache-Control', 'no-store');
+    }
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Referrer-Policy', 'no-referrer');
     headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
@@ -42,7 +48,7 @@ export default {
                 return secure(await handleApi(request, env));
             if (!['GET', 'HEAD'].includes(request.method))
                 return secure(new Response('Not found', { status: 404 }));
-            return secure(await env.ASSETS.fetch(request));
+            return secure(await env.ASSETS.fetch(request), CACHEABLE_ASSET.test(path));
         }
         catch {
             return secure(Response.json({ error: 'The CRM could not complete this request. Please try again.' }, { status: 500 }));

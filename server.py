@@ -200,14 +200,40 @@ def initialize() -> None:
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS deals (
+          id INTEGER PRIMARY KEY,
+          contact_id INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
+          title TEXT NOT NULL,
+          side TEXT NOT NULL DEFAULT 'Buyer',
+          stage TEXT NOT NULL DEFAULT 'New Lead',
+          property_address TEXT NOT NULL DEFAULT '',
+          target_area TEXT NOT NULL DEFAULT '',
+          price INTEGER NOT NULL DEFAULT 0,
+          commission_rate REAL NOT NULL DEFAULT 3.0,
+          inspection_date TEXT NOT NULL DEFAULT '',
+          appraisal_date TEXT NOT NULL DEFAULT '',
+          closing_date TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          archived INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL DEFAULT ''
+        );
         CREATE INDEX IF NOT EXISTS idx_contacts_stage ON contacts(stage) WHERE archived=0;
         CREATE INDEX IF NOT EXISTS idx_contacts_follow_up ON contacts(next_follow_up_at) WHERE archived=0;
+        CREATE INDEX IF NOT EXISTS idx_contacts_last_contact ON contacts(last_contact_at) WHERE archived=0;
         CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(completed_at, due_at);
         CREATE INDEX IF NOT EXISTS idx_activities_contact ON activities(contact_id, occurred_at);
+        CREATE INDEX IF NOT EXISTS idx_deals_stage ON deals(stage) WHERE archived=0;
+        CREATE INDEX IF NOT EXISTS idx_deals_contact ON deals(contact_id) WHERE archived=0;
+        CREATE INDEX IF NOT EXISTS idx_deals_closing ON deals(closing_date) WHERE archived=0;
         PRAGMA optimize;
         """)
         existing_columns = {item[1] for item in conn.execute("PRAGMA table_info(contacts)")}
-        for column in ("street_address", "address_line_2", "city", "state", "postal_code"):
+        for column in ("street_address", "address_line_2", "city", "state", "postal_code", "birthday", "anniversary"):
             if column not in existing_columns:
                 conn.execute(f"ALTER TABLE contacts ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
 
@@ -227,6 +253,103 @@ def require(value: object, field: str) -> str:
     if not text:
         raise ValueError(f"{field} is required")
     return text
+
+
+DEAL_SIDES = {"Buyer", "Seller", "Dual", "Lease"}
+DEAL_STAGES = {"New Lead", "Touring / Active", "Under Contract", "Closing", "Closed / Past Client"}
+
+
+def valid_calendar_date(value: object, field: str) -> str:
+    text = clean(value, 10)
+    if not text:
+        return ""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise ValueError(f"{field} must be a valid YYYY-MM-DD date")
+    try:
+        datetime.strptime(text, "%Y-%m-%d")
+    except ValueError as exc:
+        raise ValueError(f"{field} must be a valid YYYY-MM-DD date") from exc
+    return text
+
+
+def upcoming_occasions(days: int = 30) -> list[dict]:
+    today_date = datetime.now().astimezone().date()
+    contacts = rows("SELECT id,first_name,last_name,birthday,anniversary FROM contacts WHERE archived=0 AND (birthday!='' OR anniversary!='')")
+    result = []
+    for c in contacts:
+        name = f"{c['first_name']} {c['last_name']}".strip()
+        for col, kind in (("birthday", "Birthday"), ("anniversary", "Anniversary")):
+            val = c.get(col) or ""
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", val):
+                continue
+            month, day = int(val[5:7]), int(val[8:10])
+            year = today_date.year
+            for y in (year, year + 1):
+                try:
+                    occ = datetime(y, month, day).date()
+                except ValueError:
+                    occ = datetime(y, 2, 28).date()
+                if occ >= today_date:
+                    diff = (occ - today_date).days
+                    if 0 <= diff <= days:
+                        result.append({"contact_id": c["id"], "name": name, "kind": kind, "date": occ.isoformat(), "days_until": diff})
+                    break
+    result.sort(key=lambda o: (o["days_until"], o["name"]))
+    return result
+
+
+def parse_deal_fields(data: dict, partial: bool = False) -> dict:
+    allowed = {"contact_id", "title", "side", "stage", "property_address", "target_area", "price", "commission_rate", "inspection_date", "appraisal_date", "closing_date", "notes", "archived"}
+    if not isinstance(data, dict) or any(k not in allowed for k in data):
+        raise ValueError("Unsupported deal field")
+    out = {}
+    for k in allowed:
+        if partial and k not in data:
+            continue
+        v = data.get(k)
+        if k == "contact_id":
+            out[k] = int(v) if v not in (None, "") else None
+        elif k == "title":
+            out[k] = require(v, "title")[:200]
+        elif k == "side":
+            side = clean(v, 30) or "Buyer"
+            if side not in DEAL_SIDES:
+                raise ValueError("side must be Buyer, Seller, Dual, or Lease")
+            out[k] = side
+        elif k == "stage":
+            stage = clean(v, 40) or "New Lead"
+            if stage not in DEAL_STAGES:
+                raise ValueError("Unsupported deal stage")
+            out[k] = stage
+        elif k == "price":
+            raw = 0 if v in (None, "") else float(v)
+            if raw < 0 or raw > 100_000_000:
+                raise ValueError("price must be between 0 and 100,000,000")
+            out[k] = round(raw)
+        elif k == "commission_rate":
+            raw = 3.0 if v in (None, "") else float(v)
+            if raw < 0 or raw > 25:
+                raise ValueError("commission_rate must be between 0 and 25")
+            out[k] = round(raw, 2)
+        elif k in ("inspection_date", "appraisal_date", "closing_date"):
+            out[k] = valid_calendar_date(v, k)
+        elif k == "archived":
+            out[k] = int(bool(v)) if v is not None else 0
+        else:
+            out[k] = clean(v, 5000 if k == "notes" else 250)
+    if not partial:
+        out.setdefault("side", "Buyer")
+        out.setdefault("stage", "New Lead")
+        out.setdefault("price", 0)
+        out.setdefault("commission_rate", 3.0)
+        out.setdefault("archived", 0)
+    return out
+
+
+def deal_row(deal_id: int) -> dict | None:
+    return row("""SELECT d.*, trim(COALESCE(c.first_name,'')||' '||COALESCE(c.last_name,'')) AS contact_name,
+        COALESCE(c.phone,'') AS contact_phone, COALESCE(c.email,'') AS contact_email
+        FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id WHERE d.id=?""", (deal_id,))
 
 
 def clean(value: object, limit: int = 5000) -> str:
@@ -532,12 +655,82 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError("Voice recording is too large")
         return self.rfile.read(length)
 
+    def end_headers(self):
+        path = urlparse(self.path).path
+        if not path.startswith("/api/"):
+            if re.search(r"\.(?:css|js|mjs|svg|webp|json|png|woff2)$", path, re.I):
+                self.send_header("Cache-Control", "private, max-age=60, must-revalidate")
+            else:
+                self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
+
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
         try:
             if path == "/api/health":
                 return self.send_json({"ok": True, "database": str(DB_PATH), "time": now()})
+            if path == "/api/desk":
+                today = datetime.now().astimezone().date().isoformat()
+                horizon30 = (datetime.now().astimezone().date() + timedelta(days=30)).isoformat()
+                contacts = rows("SELECT * FROM contacts WHERE archived=0 ORDER BY updated_at DESC")
+                tasks = rows("""SELECT t.*, trim(c.first_name||' '||c.last_name) AS contact_name
+                    FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id
+                    WHERE t.completed_at IS NULL ORDER BY due_at IS NULL, due_at, t.id DESC""")
+                completed_tasks = rows("""SELECT t.*, trim(c.first_name||' '||c.last_name) AS contact_name
+                    FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id
+                    WHERE t.completed_at IS NOT NULL ORDER BY t.completed_at DESC LIMIT 30""")
+                campaigns = rows("SELECT * FROM campaigns ORDER BY updated_at DESC")
+                deals = rows("""SELECT d.*, trim(COALESCE(c.first_name,'')||' '||COALESCE(c.last_name,'')) AS contact_name,
+                    COALESCE(c.phone,'') AS contact_phone, COALESCE(c.email,'') AS contact_email
+                    FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id
+                    WHERE d.archived=0 ORDER BY d.closing_date='', d.closing_date ASC, d.updated_at DESC""")
+                occasions = upcoming_occasions(30)
+                active_deals = [d for d in deals if d["stage"] != "Closed / Past Client"]
+                active_volume = sum(int(d.get("price") or 0) for d in active_deals)
+                est_gci = round(sum((int(d.get("price") or 0) * float(d.get("commission_rate") or 0) / 100.0) for d in active_deals))
+                closing_soon = sum(1 for d in active_deals if d.get("closing_date") and today <= d["closing_date"] <= horizon30)
+                return self.send_json({
+                    "summary": {
+                        "contacts": len(contacts),
+                        "active": sum(1 for c in contacts if c["stage"] in ("Active", "Under Contract")),
+                        "due": sum(1 for t in tasks if not t["due_at"] or str(t["due_at"])[:10] <= today),
+                        "overdueFollowUps": sum(1 for c in contacts if c["next_follow_up_at"] and str(c["next_follow_up_at"])[:10] <= today),
+                        "activeDeals": len(active_deals),
+                        "activeVolume": active_volume,
+                        "estGci": est_gci,
+                        "closingSoon": closing_soon,
+                    },
+                    "tasks": tasks,
+                    "completedTasks": completed_tasks,
+                    "contacts": contacts,
+                    "deals": deals,
+                    "campaigns": campaigns,
+                    "occasions": occasions,
+                    "timeZone": os.environ.get("MATT_REALTY_TZ", "America/New_York"),
+                    "today": today,
+                })
+            if path == "/api/occasions":
+                days = min(max(int(parse_qs(parsed.query).get("days", ["30"])[0] or 30), 1), 180)
+                return self.send_json(upcoming_occasions(days))
+            if path == "/api/deals":
+                qs = parse_qs(parsed.query)
+                archived = qs.get("archived", ["0"])[0]
+                if archived not in ("0", "1"):
+                    return self.send_json({"error": "archived must be 0 or 1"}, 400)
+                stage = qs.get("stage", [""])[0].strip()
+                contact_id = qs.get("contact_id", [""])[0].strip()
+                sql = """SELECT d.*, trim(COALESCE(c.first_name,'')||' '||COALESCE(c.last_name,'')) AS contact_name,
+                    COALESCE(c.phone,'') AS contact_phone, COALESCE(c.email,'') AS contact_email
+                    FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id WHERE d.archived=""" + archived
+                params = []
+                if stage:
+                    sql += " AND d.stage=?"; params.append(stage)
+                if contact_id:
+                    sql += " AND d.contact_id=?"; params.append(int(contact_id))
+                sql += " ORDER BY d.closing_date='', d.closing_date ASC, d.updated_at DESC"
+                return self.send_json(rows(sql, tuple(params)))
             if path == "/api/summary":
                 today = datetime.now().astimezone().date().isoformat()
                 return self.send_json({
@@ -547,12 +740,23 @@ class Handler(SimpleHTTPRequestHandler):
                     "overdueFollowUps": row("SELECT COUNT(*) AS n FROM contacts WHERE archived=0 AND next_follow_up_at IS NOT NULL AND date(next_follow_up_at)<=date(?)", (today,))["n"],
                 })
             if path == "/api/contacts":
-                q = parse_qs(parsed.query).get("q", [""])[0].strip()
-                stage = parse_qs(parsed.query).get("stage", [""])[0].strip()
-                contact_type = parse_qs(parsed.query).get("type", [""])[0].strip()
-                archived = parse_qs(parsed.query).get("archived", ["0"])[0]
+                qs = parse_qs(parsed.query)
+                q = qs.get("q", [""])[0].strip()
+                stage = qs.get("stage", [""])[0].strip()
+                contact_type = qs.get("type", [""])[0].strip()
+                archived = qs.get("archived", ["0"])[0]
+                quiet_raw = qs.get("quiet_days", [""])[0].strip()
+                sort = qs.get("sort", ["updated"])[0].strip() or "updated"
                 if archived not in ("0", "1"):
                     return self.send_json({"error": "archived must be 0 or 1"}, 400)
+                sort_orders = {
+                    "updated": "ORDER BY updated_at DESC",
+                    "name": "ORDER BY lower(first_name), lower(last_name), id",
+                    "followup": "ORDER BY next_follow_up_at IS NULL, next_follow_up_at, updated_at DESC",
+                    "quiet": "ORDER BY COALESCE(NULLIF(last_contact_at,''), created_at) ASC, id",
+                }
+                if sort not in sort_orders:
+                    return self.send_json({"error": "Unsupported sort option"}, 400)
                 sql = "SELECT * FROM contacts WHERE archived=" + archived
                 params = []
                 if q:
@@ -562,9 +766,19 @@ class Handler(SimpleHTTPRequestHandler):
                     sql += " AND stage=?"; params.append(stage)
                 if contact_type:
                     sql += " AND type=?"; params.append(contact_type)
-                sql += " ORDER BY updated_at DESC"
+                if quiet_raw:
+                    quiet_days = int(quiet_raw)
+                    cutoff = (datetime.now().astimezone().date() - timedelta(days=quiet_days)).isoformat()
+                    sql += " AND date(COALESCE(NULLIF(last_contact_at,''), created_at)) <= date(?)"
+                    params.append(cutoff)
+                sql += " " + sort_orders[sort]
                 return self.send_json(rows(sql, tuple(params)))
             if path == "/api/tasks":
+                include_completed = parse_qs(parsed.query).get("include_completed", ["0"])[0] == "1"
+                if include_completed:
+                    return self.send_json(rows("""SELECT t.*, trim(c.first_name||' '||c.last_name) AS contact_name
+                        FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id
+                        ORDER BY t.completed_at IS NOT NULL, t.due_at IS NULL, t.due_at, t.id DESC LIMIT 200"""))
                 return self.send_json(rows("""SELECT t.*, trim(c.first_name||' '||c.last_name) AS contact_name
                     FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id
                     WHERE t.completed_at IS NULL ORDER BY due_at IS NULL, due_at, t.id DESC"""))
@@ -577,11 +791,18 @@ class Handler(SimpleHTTPRequestHandler):
                 except GroupDraftError as exc:return self.send_json({"error":str(exc)},exc.status)
             if path == "/api/campaigns":
                 return self.send_json(rows("SELECT * FROM campaigns ORDER BY updated_at DESC"))
+            if path.startswith("/api/contacts/") and path.endswith("/timeline"):
+                cid = int(path.split("/")[3])
+                return self.send_json({
+                    "activities": rows("SELECT * FROM activities WHERE contact_id=? ORDER BY occurred_at DESC LIMIT 100", (cid,)),
+                    "tasks": rows("SELECT * FROM tasks WHERE contact_id=? ORDER BY completed_at IS NOT NULL, due_at IS NULL, due_at, id DESC LIMIT 100", (cid,)),
+                    "deals": rows("SELECT * FROM deals WHERE contact_id=? AND archived=0 ORDER BY updated_at DESC", (cid,)),
+                })
             if path.startswith("/api/contacts/") and path.endswith("/activity"):
                 cid = int(path.split("/")[3])
                 return self.send_json(rows("SELECT * FROM activities WHERE contact_id=? ORDER BY occurred_at DESC", (cid,)))
             if path == "/api/export/contacts.csv":
-                export_fields = ["first_name","last_name","email","phone","street_address","address_line_2","city","state","postal_code","type","stage","source","email_permission","notes"]
+                export_fields = ["first_name","last_name","email","phone","street_address","address_line_2","city","state","postal_code","type","stage","source","email_permission","birthday","anniversary","notes"]
                 contacts = rows(f"SELECT {','.join(export_fields)} FROM contacts WHERE archived=0 ORDER BY last_name,first_name")
                 output = io.StringIO(); writer = csv.DictWriter(output, fieldnames=export_fields)
                 writer.writeheader(); writer.writerows(contacts)
@@ -609,12 +830,24 @@ class Handler(SimpleHTTPRequestHandler):
                     require(data.get("first_name"), "First name"), clean(data.get("last_name"),100), clean(data.get("email"),250), clean(data.get("phone"),50),
                     clean(data.get("street_address"),250), clean(data.get("address_line_2"),100), clean(data.get("city"),100), clean(data.get("state"),50), clean(data.get("postal_code"),30),
                     clean(data.get("type"),50) or "Prospect", clean(data.get("stage"),50) or "New", clean(data.get("source"),100), clean(data.get("notes")),
-                    clean(data.get("email_permission"),50) or "Not asked", clean(data.get("next_follow_up_at"),40) or None, stamp, stamp,
+                    clean(data.get("email_permission"),50) or "Not asked", clean(data.get("next_follow_up_at"),40) or None,
+                    valid_calendar_date(data.get("birthday"), "birthday"), valid_calendar_date(data.get("anniversary"), "anniversary"), stamp, stamp,
                 )
                 with db() as conn:
-                    cur = conn.execute("""INSERT INTO contacts(first_name,last_name,email,phone,street_address,address_line_2,city,state,postal_code,type,stage,source,notes,email_permission,next_follow_up_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", values)
+                    cur = conn.execute("""INSERT INTO contacts(first_name,last_name,email,phone,street_address,address_line_2,city,state,postal_code,type,stage,source,notes,email_permission,next_follow_up_at,birthday,anniversary,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", values)
                     cid = cur.lastrowid
                 return self.send_json(row("SELECT * FROM contacts WHERE id=?", (cid,)), 201)
+            if path == "/api/deals":
+                values = parse_deal_fields(data, partial=False)
+                stamp = now()
+                values["created_at"] = stamp
+                values["updated_at"] = stamp
+                cols = ",".join(values.keys())
+                placeholders = ",".join("?" for _ in values)
+                with db() as conn:
+                    cur = conn.execute(f"INSERT INTO deals({cols}) VALUES({placeholders})", tuple(values.values()))
+                    did = cur.lastrowid
+                return self.send_json(deal_row(did), 201)
             if path == "/api/import/contacts":
                 return self.send_json(import_contacts(data.get("contacts")), 201)
             if path == "/api/tasks":
@@ -735,13 +968,50 @@ class Handler(SimpleHTTPRequestHandler):
                     result = conn.execute(sql,params)
                     if not result.rowcount: return self.send_json({"error":"This draft changed elsewhere. Reopen it before saving."},409)
                 return self.send_json(row("SELECT * FROM campaigns WHERE id=?",(cid,)))
+            if path.startswith("/api/deals/"):
+                did = int(path.rsplit("/", 1)[1])
+                if not deal_row(did):
+                    return self.send_json({"error": "Not found"}, 404)
+                updates = parse_deal_fields(data, partial=True)
+                if not updates:
+                    raise ValueError("No supported fields")
+                updates["updated_at"] = now()
+                fields_sql = ",".join(f"{k}=?" for k in updates)
+                with db() as conn:
+                    conn.execute(f"UPDATE deals SET {fields_sql} WHERE id=?", (*updates.values(), did))
+                return self.send_json(deal_row(did))
             if path.startswith("/api/tasks/"):
-                task_id = int(path.rsplit("/",1)[1]); completed = now() if data.get("completed") else None
-                with db() as conn: conn.execute("UPDATE tasks SET completed_at=? WHERE id=?", (completed, task_id))
-                return self.send_json({"ok": True})
+                task_id = int(path.rsplit("/",1)[1])
+                updates = {}
+                if "completed" in data:
+                    updates["completed_at"] = now() if data.get("completed") else None
+                if "due_at" in data:
+                    updates["due_at"] = clean(data.get("due_at"), 40) or None
+                if "title" in data:
+                    updates["title"] = require(data.get("title"), "title")[:300]
+                if "priority" in data:
+                    prio = clean(data.get("priority"), 30) or "Normal"
+                    if prio not in {"Low", "Normal", "High"}:
+                        raise ValueError("priority must be Low, Normal, or High")
+                    updates["priority"] = prio
+                if not updates:
+                    raise ValueError("No supported fields")
+                fields_sql = ",".join(f"{k}=?" for k in updates)
+                with db() as conn:
+                    conn.execute(f"UPDATE tasks SET {fields_sql} WHERE id=?", (*updates.values(), task_id))
+                return self.send_json({"ok": True, "task": row("SELECT * FROM tasks WHERE id=?", (task_id,))})
             if path.startswith("/api/contacts/"):
-                cid = int(path.rsplit("/",1)[1]); allowed = {"first_name","last_name","email","phone","street_address","address_line_2","city","state","postal_code","type","stage","source","notes","email_permission","next_follow_up_at","archived"}
-                updates = {k: (clean(v) if k != "archived" else int(bool(v))) for k,v in data.items() if k in allowed}
+                cid = int(path.rsplit("/",1)[1]); allowed = {"first_name","last_name","email","phone","street_address","address_line_2","city","state","postal_code","type","stage","source","notes","email_permission","next_follow_up_at","birthday","anniversary","archived"}
+                updates = {}
+                for k, v in data.items():
+                    if k not in allowed:
+                        continue
+                    if k == "archived":
+                        updates[k] = int(bool(v))
+                    elif k in ("birthday", "anniversary"):
+                        updates[k] = valid_calendar_date(v, k)
+                    else:
+                        updates[k] = clean(v)
                 if not updates: raise ValueError("No supported fields")
                 updates["updated_at"] = now(); fields = ",".join(f"{k}=?" for k in updates)
                 with db() as conn: conn.execute(f"UPDATE contacts SET {fields} WHERE id=?", (*updates.values(), cid))
