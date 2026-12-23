@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import worker from '../worker.mjs';
 import { handleApi } from '../api.mjs';
-import { buildCalendar } from '../calendar.mjs';
+import { buildCalendar, hasDealsTable, ensureDealsTable } from '../calendar.mjs';
 import { TestD1 } from './d1-test-adapter.mjs';
 import { authFixture } from './auth-fixture.mjs';
 
@@ -118,7 +118,7 @@ test('deals CRUD, validation, pipeline GCI summary, and schema_version 3 backup 
     assert.equal(backup.deals[0].title, '412 Maple Ridge — Buyer');
 });
 
-test('pre-0006 databases remain backwards-compatible for /api/desk and /api/deals', async t => {
+test('pre-0006 databases stay read-only on GET and auto-initialize deals on POST', async t => {
     const DB = new TestD1();
     t.after(() => DB.close());
     DB.exec(readFileSync(new URL('../migrations/0001-crm.sql', import.meta.url), 'utf8'));
@@ -135,9 +135,28 @@ test('pre-0006 databases remain backwards-compatible for /api/desk and /api/deal
     const dealsGet = await handleApi(authed('/api/deals'), env);
     assert.equal(dealsGet.status, 200);
     assert.deepEqual(await dealsGet.json(), []);
+    assert.equal(await hasDealsTable(DB), false);
 
-    const dealsPost = await handleApi(authed('/api/deals', 'POST', { title: 'Test' }), env);
-    assert.equal(dealsPost.status, 503);
+    const dealsPost = await handleApi(authed('/api/deals', 'POST', { title: 'Auto-init Deal', price: 425000, stage: 'Under Contract' }), env);
+    assert.equal(dealsPost.status, 201);
+    const created = await dealsPost.json();
+    assert.equal(created.title, 'Auto-init Deal');
+    assert.equal(created.price, 425000);
+    assert.equal(await hasDealsTable(DB), true);
+
+    // Calling ensureDealsTable again is idempotent and preserves existing rows.
+    await ensureDealsTable(DB);
+
+    const dealsAfter = await handleApi(authed('/api/deals'), env);
+    assert.equal(dealsAfter.status, 200);
+    const dealRows = await dealsAfter.json();
+    assert.equal(dealRows.length, 1);
+    assert.equal(dealRows[0].title, 'Auto-init Deal');
+
+    const backup = await (await handleApi(authed('/api/backup', 'POST', {}), env)).json();
+    assert.equal(backup.schema_version, 3);
+    assert.equal(backup.deals.length, 1);
+    assert.equal(backup.deals[0].title, 'Auto-init Deal');
 });
 
 test('worker caches authenticated static assets privately while keeping HTML and API no-store', async t => {

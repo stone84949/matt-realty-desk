@@ -1,0 +1,167 @@
+name: Deploy Cloudflare Worker
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-deploy-main
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify tests and syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check JS and MJS syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            node --check "$file"
+          done < <(find cloud -type f -name '*.mjs' -print0)
+          for file in static/*.js; do
+            node --check "$file"
+          done
+
+      - name: Run Cloud Worker test suite
+        run: node --test cloud/tests/*.test.mjs
+
+      - name: Run Python test suite
+        run: python3 -m unittest discover -s tests
+
+  deploy:
+    name: Migrate D1, deploy Worker, and verify Access
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify required secrets are configured
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          ACCESS_ISSUER: ${{ secrets.ACCESS_ISSUER }}
+          ACCESS_AUDIENCE: ${{ secrets.ACCESS_AUDIENCE }}
+          ALLOWED_EMAILS: ${{ secrets.ALLOWED_EMAILS }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_D1_DATABASE_ID ACCESS_ISSUER ACCESS_AUDIENCE ALLOWED_EMAILS; do
+            val="${!name:-}"
+            trimmed="${val#"${val%%[![:space:]]*}"}"
+            trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+            if [ -z "$trimmed" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required GitHub repository secrets: ${missing[*]}. Configure them under Settings -> Secrets and variables -> Actions before deploying."
+            exit 1
+          fi
+          echo "All 6 required deploy secrets are present."
+
+      - name: Render Cloudflare deploy config
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          ACCESS_ISSUER: ${{ secrets.ACCESS_ISSUER }}
+          ACCESS_AUDIENCE: ${{ secrets.ACCESS_AUDIENCE }}
+          ALLOWED_EMAILS: ${{ secrets.ALLOWED_EMAILS }}
+        run: node cloud/scripts/render-deploy-config.mjs cloud/wrangler.ci.json
+
+      - name: Apply D1 migrations
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          tmp_log="$(mktemp)"
+          trap 'rm -f "$tmp_log"' EXIT
+          set +e
+          npm exec --yes --package=wrangler@4.145.0 -- wrangler d1 migrations apply matt-realty-desk-demo --remote --config cloud/wrangler.ci.json >"$tmp_log" 2>&1
+          status=$?
+          set -e
+          cat "$tmp_log"
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          if grep -Eq '(code:[[:space:]]*10000|"code":[[:space:]]*10000|\b10000\b)' "$tmp_log" && grep -qi 'Authentication error' "$tmp_log"; then
+            echo "::notice::Cloudflare API token lacks D1 management scope (code 10000); skipping CLI D1 migration because additive 0006-realtor-deals.sql auto-initializes via the Worker DB binding."
+            exit 0
+          fi
+          exit "$status"
+
+      - name: Deploy Worker and static assets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm exec --yes --package=wrangler@4.145.0 -- wrangler deploy --config cloud/wrangler.ci.json
+
+      - name: Remove temporary deploy config
+        if: always()
+        run: rm -f cloud/wrangler.ci.json
+
+      - name: Smoke-check Cloudflare Access protection
+        shell: bash
+        env:
+          ACCESS_ISSUER: ${{ secrets.ACCESS_ISSUER }}
+        run: |
+          set -euo pipefail
+          base_url="https://matt-realty-desk-demo.jstone6784.workers.dev"
+          expected_issuer="${ACCESS_ISSUER#"${ACCESS_ISSUER%%[![:space:]]*}"}"
+          expected_issuer="${expected_issuer%"${expected_issuer##*[![:space:]]}"}"
+          expected_issuer="${expected_issuer%/}"
+          expected_issuer_lc="${expected_issuer,,}"
+
+          for path in "/" "/api/desk" "/api/contacts" "/api/export/contacts.csv"; do
+            result="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' "${base_url}${path}")"
+            code="${result%% *}"
+            redirect_url="${result#* }"
+            redirect_lc="${redirect_url,,}"
+
+            if [ "$code" = "200" ]; then
+              echo "::error::Anonymous request to ${path} returned HTTP 200 instead of redirecting to Cloudflare Access."
+              exit 1
+            fi
+            if [ "$code" != "302" ]; then
+              echo "::error::Anonymous request to ${path} returned HTTP ${code}; expected HTTP 302 redirecting to Cloudflare Access."
+              exit 1
+            fi
+            case "$redirect_lc" in
+              "${expected_issuer_lc}/"*|"${expected_issuer_lc}"|"${expected_issuer_lc}?"*)
+                echo "PASS: ${path} -> HTTP 302 (redirects to Cloudflare Access)"
+                ;;
+              *)
+                echo "::error::Anonymous request to ${path} returned HTTP 302 but did not redirect to the configured ACCESS_ISSUER."
+                exit 1
+                ;;
+            esac
+          done

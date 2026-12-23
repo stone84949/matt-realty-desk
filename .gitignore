@@ -8,6 +8,7 @@ __pycache__/
 .dev.vars*
 dist/
 cloud/wrangler.deploy.json
+cloud/wrangler.ci.json
 node_modules/
 
 cloud/tests/ai-probe.local.json
