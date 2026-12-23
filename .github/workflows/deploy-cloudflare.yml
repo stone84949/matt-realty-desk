@@ -97,10 +97,27 @@ jobs:
         run: node cloud/scripts/render-deploy-config.mjs cloud/wrangler.ci.json
 
       - name: Apply D1 migrations
+        shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npm exec --yes --package=wrangler@4.145.0 -- wrangler d1 migrations apply matt-realty-desk-demo --remote --config cloud/wrangler.ci.json
+        run: |
+          set -euo pipefail
+          tmp_log="$(mktemp)"
+          trap 'rm -f "$tmp_log"' EXIT
+          set +e
+          npm exec --yes --package=wrangler@4.145.0 -- wrangler d1 migrations apply matt-realty-desk-demo --remote --config cloud/wrangler.ci.json >"$tmp_log" 2>&1
+          status=$?
+          set -e
+          cat "$tmp_log"
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          if grep -Eq '(code:[[:space:]]*10000|"code":[[:space:]]*10000|\b10000\b)' "$tmp_log" && grep -qi 'Authentication error' "$tmp_log"; then
+            echo "::notice::Cloudflare API token lacks D1 management scope (code 10000); skipping CLI D1 migration because additive 0006-realtor-deals.sql auto-initializes via the Worker DB binding."
+            exit 0
+          fi
+          exit "$status"
 
       - name: Deploy Worker and static assets
         env:

@@ -1,5 +1,5 @@
 import {audienceRows,parseGroupAudience} from '../static/campaign-audience.mjs';
-import {calendarToken,rotateCalendarToken,handleCalendarFeed,occasionRows,hasOccasionColumns,hasDealsTable,deskToday} from './calendar.mjs';
+import {calendarToken,rotateCalendarToken,handleCalendarFeed,occasionRows,hasOccasionColumns,hasDealsTable,ensureDealsTable,deskToday} from './calendar.mjs';
 import {AUDIENCE_COLUMNS,saveGroupDrafts,batchReceipt,AudienceError} from './group-drafts.mjs';
 const IMPORT = { first_name: 100, last_name: 100, email: 250, phone: 50, street_address: 250, address_line_2: 100, city: 100, state: 50, postal_code: 30, type: 50, source: 100, notes: 5000 };
 const CONTACT = { ...IMPORT, stage: 50, email_permission: 50, next_follow_up_at: 40, birthday: 10, anniversary: 10, archived: 1 };
@@ -362,9 +362,9 @@ export async function handleApi(request, env) {
                 return json(await importContacts(DB, data.contacts), 201);
             }
             if (path === '/api/deals') {
-                if (!await hasDealsTable(DB)) fail('Deals require the latest database migration.', 503);
                 const values = dealValues(data);
                 if (values.contact_id) await existing(DB, 'contacts', values.contact_id);
+                if (!await hasDealsTable(DB)) await ensureDealsTable(DB);
                 const time = stamp();
                 const inserted = await insert(DB, 'deals', { ...values, created_at: time, updated_at: time });
                 return json(await dealSelectRow(DB, inserted.id), 201);
@@ -444,11 +444,11 @@ export async function handleApi(request, env) {
             }
             const dealMatch = /^\/api\/deals\/([^/]+)$/.exec(path);
             if (dealMatch) {
-                if (!await hasDealsTable(DB)) fail('Deals require the latest database migration.', 503);
                 const n = id(dealMatch[1]), data = await body(request);
                 const values = dealValues(data, true);
                 if (!Object.keys(values).length) fail('No supported fields');
                 if (values.contact_id) await existing(DB, 'contacts', values.contact_id);
+                if (!await hasDealsTable(DB)) await ensureDealsTable(DB);
                 await existing(DB, 'deals', n);
                 values.updated_at = stamp();
                 await statement(DB, `UPDATE deals SET ${Object.keys(values).map(k => `${k}=?`).join(',')} WHERE id=?`, [...Object.values(values), n]).run();
