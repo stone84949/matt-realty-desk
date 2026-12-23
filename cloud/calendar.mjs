@@ -118,6 +118,16 @@ export async function hasOccasionColumns(DB) {
     }
 }
 
+export async function hasDealsTable(DB) {
+    try {
+        const row = await DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='deals'").first();
+        return Boolean(row?.name);
+    }
+    catch {
+        return false;
+    }
+}
+
 export async function occasionRows(DB, today, days = 30) {
     if (!await hasOccasionColumns(DB))
         return [];
@@ -142,8 +152,8 @@ function icsEvent({ uid, day, summary, description = '' }) {
         'END:VEVENT\r\n';
 }
 
-/** @param {{ tasks?: any[], followUps?: any[], occasions?: any[] }} data */
-export function buildCalendar({ tasks = [], followUps = [], occasions = [] }) {
+/** @param {{ tasks?: any[], followUps?: any[], occasions?: any[], deals?: any[] }} data */
+export function buildCalendar({ tasks = [], followUps = [], occasions = [], deals = [] }) {
     const events = [];
     for (const task of tasks)
         events.push(icsEvent({
@@ -166,6 +176,20 @@ export function buildCalendar({ tasks = [], followUps = [], occasions = [] }) {
             summary: `${occasion.name}: ${occasion.kind.toLowerCase()}`,
             description: `${occasion.kind} for ${occasion.name}.`,
         }));
+    for (const deal of deals) {
+        const label = deal.property_address || deal.title;
+        const who = deal.contact_name ? ` (${deal.contact_name})` : '';
+        for (const [key, kind] of [['inspection_date', 'Inspection'], ['appraisal_date', 'Appraisal'], ['closing_date', 'Closing']]) {
+            if (!deal[key])
+                continue;
+            events.push(icsEvent({
+                uid: `deal-${deal.id}-${key}@matt-realty-desk`,
+                day: String(deal[key]).slice(0, 10),
+                summary: `${kind}: ${label}${who}`,
+                description: `${deal.side || 'Deal'} · ${deal.stage || 'Active'}`,
+            }));
+        }
+    }
     return 'BEGIN:VCALENDAR\r\n' +
         'VERSION:2.0\r\n' +
         'PRODID:-//Matt Realty Desk//EN\r\n' +
@@ -182,12 +206,16 @@ export async function handleCalendarFeed(request, env) {
     const days = Math.min(Math.max(Number(url.searchParams.get('days')) || FEED_WINDOW_DAYS, 1), 180);
     const today = deskToday(env);
     const horizon = new Date(Date.parse(`${today}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
-    const [tasks, followUps, occasions] = await Promise.all([
+    const hasDeals = await hasDealsTable(env.DB);
+    const [tasks, followUps, occasions, deals] = await Promise.all([
         env.DB.prepare("SELECT t.id,t.title,t.due_at,trim(c.first_name||' '||c.last_name) AS contact_name FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id WHERE t.completed_at IS NULL AND (c.id IS NULL OR c.archived=0) AND t.due_at IS NOT NULL AND date(t.due_at)<=date(?) ORDER BY t.due_at").bind(horizon).all(),
         env.DB.prepare('SELECT id,first_name,last_name,next_follow_up_at FROM contacts WHERE archived=0 AND next_follow_up_at IS NOT NULL AND date(next_follow_up_at)<=date(?) ORDER BY next_follow_up_at').bind(horizon).all(),
         occasionRows(env.DB, today, days),
+        hasDeals
+            ? env.DB.prepare("SELECT d.id,d.title,d.side,d.stage,d.property_address,d.inspection_date,d.appraisal_date,d.closing_date,trim(c.first_name||' '||c.last_name) AS contact_name FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id WHERE d.archived=0 AND d.stage!='Closed / Past Client' AND ((d.inspection_date!='' AND date(d.inspection_date)<=date(?)) OR (d.appraisal_date!='' AND date(d.appraisal_date)<=date(?)) OR (d.closing_date!='' AND date(d.closing_date)<=date(?))) ORDER BY d.closing_date").bind(horizon, horizon, horizon).all()
+            : Promise.resolve({ results: [] }),
     ]);
-    return new Response(buildCalendar({ tasks: tasks.results, followUps: followUps.results, occasions }), {
+    return new Response(buildCalendar({ tasks: tasks.results, followUps: followUps.results, occasions, deals: deals.results }), {
         headers: {
             'Content-Type': 'text/calendar; charset=utf-8',
             'Content-Disposition': 'inline; filename="matt-realty-desk.ics"',

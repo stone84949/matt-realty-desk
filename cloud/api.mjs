@@ -1,5 +1,5 @@
 import {audienceRows,parseGroupAudience} from '../static/campaign-audience.mjs';
-import {calendarToken,rotateCalendarToken,handleCalendarFeed,occasionRows,hasOccasionColumns,deskToday} from './calendar.mjs';
+import {calendarToken,rotateCalendarToken,handleCalendarFeed,occasionRows,hasOccasionColumns,hasDealsTable,deskToday} from './calendar.mjs';
 import {AUDIENCE_COLUMNS,saveGroupDrafts,batchReceipt,AudienceError} from './group-drafts.mjs';
 const IMPORT = { first_name: 100, last_name: 100, email: 250, phone: 50, street_address: 250, address_line_2: 100, city: 100, state: 50, postal_code: 30, type: 50, source: 100, notes: 5000 };
 const CONTACT = { ...IMPORT, stage: 50, email_permission: 50, next_follow_up_at: 40, birthday: 10, anniversary: 10, archived: 1 };
@@ -55,6 +55,71 @@ function contactValues(data, partial = false) { fields(data, CONTACT); const r =
     r.stage ||= 'New';
     r.email_permission ||= 'Not asked';
 } return r; }
+const DEAL_SIDES = ['Buyer', 'Seller', 'Dual', 'Lease'];
+const DEAL_STAGES = ['New Lead', 'Touring / Active', 'Under Contract', 'Closing', 'Closed / Past Client'];
+const DEAL_FIELDS = { contact_id: 1, title: 200, side: 30, stage: 40, property_address: 250, target_area: 150, price: 1, commission_rate: 1, inspection_date: 10, appraisal_date: 10, closing_date: 10, notes: 5000, archived: 1 };
+function dealValues(data, partial = false) {
+    fields(data, DEAL_FIELDS);
+    const r = {};
+    for (const [k, l] of Object.entries(DEAL_FIELDS)) {
+        if (partial && !Object.hasOwn(data, k))
+            continue;
+        if (k === 'contact_id') {
+            r[k] = data[k] === undefined || data[k] === null || data[k] === '' ? null : id(data[k]);
+        }
+        else if (k === 'price') {
+            const raw = data[k] === undefined || data[k] === null || data[k] === '' ? 0 : Number(data[k]);
+            if (!Number.isFinite(raw) || raw < 0 || raw > 100000000)
+                fail('price must be between 0 and 100,000,000');
+            r[k] = Math.round(raw);
+        }
+        else if (k === 'commission_rate') {
+            const raw = data[k] === undefined || data[k] === null || data[k] === '' ? 3.0 : Number(data[k]);
+            if (!Number.isFinite(raw) || raw < 0 || raw > 25)
+                fail('commission_rate must be between 0 and 25');
+            r[k] = Math.round(raw * 100) / 100;
+        }
+        else if (k === 'inspection_date' || k === 'appraisal_date' || k === 'closing_date') {
+            r[k] = calendarDate(data[k], k);
+        }
+        else if (k === 'archived') {
+            if (data[k] === undefined) {
+                if (!partial) r[k] = 0;
+            }
+            else if (data[k] === 0 || data[k] === 1 || typeof data[k] === 'boolean')
+                r[k] = Number(data[k]);
+            else
+                fail('archived must be boolean or 0/1');
+        }
+        else if (k === 'side') {
+            const side = text(data[k], k, l) || 'Buyer';
+            if (!DEAL_SIDES.includes(side))
+                fail('side must be Buyer, Seller, Dual, or Lease');
+            r[k] = side;
+        }
+        else if (k === 'stage') {
+            const stage = text(data[k], k, l) || 'New Lead';
+            if (!DEAL_STAGES.includes(stage))
+                fail('Unsupported deal stage');
+            r[k] = stage;
+        }
+        else {
+            r[k] = text(data[k], k, l, k === 'title');
+        }
+    }
+    if (!partial) {
+        r.side ||= 'Buyer';
+        r.stage ||= 'New Lead';
+        if (r.price === undefined) r.price = 0;
+        if (r.commission_rate === undefined) r.commission_rate = 3.0;
+    }
+    return r;
+}
+async function dealSelectRow(DB, n) {
+    const r = await first(DB, "SELECT d.*, trim(COALESCE(c.first_name,'')||' '||COALESCE(c.last_name,'')) AS contact_name, COALESCE(c.phone,'') AS contact_phone, COALESCE(c.email,'') AS contact_email FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id WHERE d.id=?", [n]);
+    if (!r) fail('Not found', 404);
+    return r;
+}
 async function body(request) { const raw = await request.text(); if (new TextEncoder().encode(raw).length > 10000000)
     fail('Request is too large', 413); try {
     return object(JSON.parse(raw || '{}'));
@@ -144,6 +209,56 @@ export async function handleApi(request, env) {
                 return json({ hosted: true, assistant: Boolean(env.AI), voice: false, backup: 'download' });
             if (path === '/api/health')
                 return json({ ok: true });
+            if (path === '/api/desk') {
+                const timeZone = env.TIME_ZONE || 'America/New_York';
+                const today = deskToday(env);
+                const [hasDeals, hasOccasions] = await Promise.all([hasDealsTable(DB), hasOccasionColumns(DB)]);
+                const stmts = [
+                    statement(DB, 'SELECT * FROM contacts WHERE archived=0 ORDER BY updated_at DESC'),
+                    statement(DB, "SELECT t.*,trim(c.first_name||' '||c.last_name) AS contact_name FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id WHERE t.completed_at IS NULL ORDER BY due_at IS NULL,due_at,t.id DESC"),
+                    statement(DB, "SELECT t.*,trim(c.first_name||' '||c.last_name) AS contact_name FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id WHERE t.completed_at IS NOT NULL ORDER BY t.completed_at DESC LIMIT 30"),
+                    statement(DB, 'SELECT * FROM campaigns ORDER BY updated_at DESC'),
+                ];
+                if (hasDeals) {
+                    stmts.push(statement(DB, "SELECT d.*, trim(COALESCE(c.first_name,'')||' '||COALESCE(c.last_name,'')) AS contact_name, COALESCE(c.phone,'') AS contact_phone, COALESCE(c.email,'') AS contact_email FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id WHERE d.archived=0 ORDER BY d.closing_date='', d.closing_date ASC, d.updated_at DESC"));
+                }
+                const results = await DB.batch(stmts);
+                const contacts = results[0].results;
+                const tasks = results[1].results;
+                const completedTasks = results[2].results;
+                const campaigns = results[3].results;
+                const deals = hasDeals ? results[4].results : [];
+                const occasions = hasOccasions ? await occasionRows(DB, today, 30) : [];
+                const activeDealsList = deals.filter(d => d.stage !== 'Closed / Past Client');
+                const activeVolume = activeDealsList.reduce((sum, d) => sum + (Number(d.price) || 0), 0);
+                const estGci = Math.round(activeDealsList.reduce((sum, d) => sum + ((Number(d.price) || 0) * ((Number(d.commission_rate) || 0) / 100)), 0));
+                const horizon30 = new Date(Date.parse(today + 'T12:00:00Z') + 30 * 86400000).toISOString().slice(0, 10);
+                const closingSoon = activeDealsList.filter(d => d.closing_date && d.closing_date >= today && d.closing_date <= horizon30).length;
+                const summary = {
+                    contacts: contacts.length,
+                    active: contacts.filter(c => c.stage === 'Active' || c.stage === 'Under Contract').length,
+                    due: tasks.filter(t => !t.due_at || String(t.due_at).slice(0, 10) <= today).length,
+                    overdueFollowUps: contacts.filter(c => c.next_follow_up_at && String(c.next_follow_up_at).slice(0, 10) <= today).length,
+                    activeDeals: activeDealsList.length,
+                    activeVolume,
+                    estGci,
+                    closingSoon,
+                };
+                return json({ summary, tasks, completedTasks, contacts, deals, campaigns, occasions, timeZone, today });
+            }
+            if (path === '/api/deals') {
+                if (!await hasDealsTable(DB)) return json([]);
+                const archived = url.searchParams.get('archived') || '0';
+                if (!['0', '1'].includes(archived)) fail('archived must be 0 or 1');
+                const stage = text(url.searchParams.get('stage'), 'stage', 40);
+                const contactRaw = url.searchParams.get('contact_id') || '';
+                let sql = "SELECT d.*, trim(COALESCE(c.first_name,'')||' '||COALESCE(c.last_name,'')) AS contact_name, COALESCE(c.phone,'') AS contact_phone, COALESCE(c.email,'') AS contact_email FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id WHERE d.archived=" + archived;
+                const args = [];
+                if (stage) { sql += ' AND d.stage=?'; args.push(stage); }
+                if (contactRaw) { sql += ' AND d.contact_id=?'; args.push(id(contactRaw)); }
+                sql += " ORDER BY d.closing_date='', d.closing_date ASC, d.updated_at DESC";
+                return json(await all(DB, sql, args));
+            }
             if (path === '/api/occasions') {
                 const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 30, 1), 180);
                 return json(await occasionRows(DB, deskToday(env), days));
@@ -189,8 +304,12 @@ export async function handleApi(request, env) {
                 }
                 return json(await all(DB, `${sql} ${orderBy}`, args));
             }
-            if (path === '/api/tasks')
-                return json(await all(DB, "SELECT t.*,trim(c.first_name||' '||c.last_name) AS contact_name FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id WHERE t.completed_at IS NULL ORDER BY due_at IS NULL,due_at,t.id DESC"));
+            if (path === '/api/tasks') {
+                const includeCompleted = url.searchParams.get('include_completed') === '1';
+                return json(await all(DB, includeCompleted
+                    ? "SELECT t.*,trim(c.first_name||' '||c.last_name) AS contact_name FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id ORDER BY t.completed_at IS NOT NULL, t.due_at IS NULL, t.due_at, t.id DESC LIMIT 200"
+                    : "SELECT t.*,trim(c.first_name||' '||c.last_name) AS contact_name FROM tasks t LEFT JOIN contacts c ON c.id=t.contact_id WHERE t.completed_at IS NULL ORDER BY due_at IS NULL,due_at,t.id DESC"));
+            }
             if(path==='/api/campaigns/audience')return json(audienceRows(await all(DB,`SELECT ${AUDIENCE_COLUMNS} FROM contacts ORDER BY first_name,last_name,id`)));
             const receipt=/^\/api\/campaigns\/batches\/([^/]+)$/.exec(path);if(receipt){const saved=await batchReceipt(DB,receipt[1]);return saved?json(saved):json({error:'No saved group found.'},404)}
             if (path === '/api/campaigns')
@@ -199,6 +318,19 @@ export async function handleApi(request, env) {
                 const today = new Intl.DateTimeFormat('en-CA', { timeZone: env.TIME_ZONE || 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
                 const results = await DB.batch([statement(DB, 'SELECT COUNT(*) AS n FROM contacts WHERE archived=0'), statement(DB, "SELECT COUNT(*) AS n FROM contacts WHERE archived=0 AND stage IN ('Active','Under Contract')"), statement(DB, 'SELECT COUNT(*) AS n FROM tasks WHERE completed_at IS NULL AND (due_at IS NULL OR date(due_at)<=date(?))', [today]), statement(DB, 'SELECT COUNT(*) AS n FROM contacts WHERE archived=0 AND next_follow_up_at IS NOT NULL AND date(next_follow_up_at)<=date(?)', [today])]);
                 return json({ ...Object.fromEntries(['contacts', 'active', 'due', 'overdueFollowUps'].map((k, i) => [k, results[i].results[0].n])), timeZone: env.TIME_ZONE || 'America/New_York' });
+            }
+            const timeline = /^\/api\/contacts\/([^/]+)\/timeline$/.exec(path);
+            if (timeline) {
+                const n = id(timeline[1]);
+                await existing(DB, 'contacts', n);
+                const hasDeals = await hasDealsTable(DB);
+                const stmts = [
+                    statement(DB, 'SELECT * FROM activities WHERE contact_id=? ORDER BY occurred_at DESC LIMIT 100', [n]),
+                    statement(DB, 'SELECT * FROM tasks WHERE contact_id=? ORDER BY completed_at IS NOT NULL, due_at IS NULL, due_at, id DESC LIMIT 100', [n]),
+                ];
+                if (hasDeals) stmts.push(statement(DB, 'SELECT * FROM deals WHERE contact_id=? AND archived=0 ORDER BY updated_at DESC', [n]));
+                const res = await DB.batch(stmts);
+                return json({ activities: res[0].results, tasks: res[1].results, deals: hasDeals ? res[2].results : [] });
             }
             const activity = /^\/api\/contacts\/([^/]+)\/activity$/.exec(path);
             if (activity) {
@@ -229,6 +361,14 @@ export async function handleApi(request, env) {
                 fields(data, { contacts: 1 });
                 return json(await importContacts(DB, data.contacts), 201);
             }
+            if (path === '/api/deals') {
+                if (!await hasDealsTable(DB)) fail('Deals require the latest database migration.', 503);
+                const values = dealValues(data);
+                if (values.contact_id) await existing(DB, 'contacts', values.contact_id);
+                const time = stamp();
+                const inserted = await insert(DB, 'deals', { ...values, created_at: time, updated_at: time });
+                return json(await dealSelectRow(DB, inserted.id), 201);
+            }
             if (path === '/api/tasks') {
                 fields(data, { contact_id: 1, title: 300, due_at: 40, priority: 30 });
                 const contact_id = data.contact_id === undefined || data.contact_id === null || data.contact_id === '' ? null : id(data.contact_id);
@@ -241,6 +381,19 @@ export async function handleApi(request, env) {
                 fields(data, { name: 200, channel: 30, audience: 200, subject: 300, body: 20000 });
                 const time = stamp();
                 return json(await insert(DB, 'campaigns', { name: text(data.name, 'name', 200, true), channel: text(data.channel, 'channel', 30) || 'Email', audience: text(data.audience, 'audience', 200) || 'All opted-in contacts', subject: text(data.subject, 'subject', 300), body: text(data.body, 'body', 20000), status: 'Draft', created_at: time, updated_at: time }), 201);
+            }
+            const timeline = /^\/api\/contacts\/([^/]+)\/timeline$/.exec(path);
+            if (timeline) {
+                const n = id(timeline[1]);
+                await existing(DB, 'contacts', n);
+                const hasDeals = await hasDealsTable(DB);
+                const stmts = [
+                    statement(DB, 'SELECT * FROM activities WHERE contact_id=? ORDER BY occurred_at DESC LIMIT 100', [n]),
+                    statement(DB, 'SELECT * FROM tasks WHERE contact_id=? ORDER BY completed_at IS NOT NULL, due_at IS NULL, due_at, id DESC LIMIT 100', [n]),
+                ];
+                if (hasDeals) stmts.push(statement(DB, 'SELECT * FROM deals WHERE contact_id=? AND archived=0 ORDER BY updated_at DESC', [n]));
+                const res = await DB.batch(stmts);
+                return json({ activities: res[0].results, tasks: res[1].results, deals: hasDeals ? res[2].results : [] });
             }
             const activity = /^\/api\/contacts\/([^/]+)\/activity$/.exec(path);
             if (activity) {
@@ -260,11 +413,12 @@ export async function handleApi(request, env) {
             if (path === '/api/backup') {
                 fields(data, {});
                 const tables = ['contacts', 'tasks', 'activities', 'campaigns'];
-                const extras=['command_research','command_jobs','social_snapshots'];
-                const installed=(await DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('command_research','command_jobs','social_snapshots')").all()).results;
+                const extras=['command_research','command_jobs','social_snapshots','deals'];
+                const installed=(await DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('command_research','command_jobs','social_snapshots','deals')").all()).results;
                 tables.push(...extras.filter(name=>installed.some(row=>row.name===name)));
                 const results = await DB.batch(tables.map(t => statement(DB, `SELECT * FROM ${t} ORDER BY id`)));
-                return json({ schema_version: tables.length>4?2:1, ...Object.fromEntries(tables.map((t, i) => [t, results[i].results])), created_at: stamp() }, 200, { 'Content-Disposition': 'attachment; filename=matt-realty-backup.json' });
+                const version = tables.includes('deals') ? 3 : (tables.length > 4 ? 2 : 1);
+                return json({ schema_version: version, ...Object.fromEntries(tables.map((t, i) => [t, results[i].results])), created_at: stamp() }, 200, { 'Content-Disposition': 'attachment; filename=matt-realty-backup.json' });
             }
         }
         if (method === 'PATCH') {
@@ -287,6 +441,18 @@ export async function handleApi(request, env) {
                 const result=await statement(DB,`UPDATE campaigns SET ${Object.keys(values).map(k=>`${k}=?`).join(',')} WHERE id=? AND status='Draft' AND updated_at=?`,[...Object.values(values),n,expected]).run();
                 if(!result.meta.changes)fail('This draft changed elsewhere. Reopen it before saving.',409);
                 return json(await existing(DB,'campaigns',n));
+            }
+            const dealMatch = /^\/api\/deals\/([^/]+)$/.exec(path);
+            if (dealMatch) {
+                if (!await hasDealsTable(DB)) fail('Deals require the latest database migration.', 503);
+                const n = id(dealMatch[1]), data = await body(request);
+                const values = dealValues(data, true);
+                if (!Object.keys(values).length) fail('No supported fields');
+                if (values.contact_id) await existing(DB, 'contacts', values.contact_id);
+                await existing(DB, 'deals', n);
+                values.updated_at = stamp();
+                await statement(DB, `UPDATE deals SET ${Object.keys(values).map(k => `${k}=?`).join(',')} WHERE id=?`, [...Object.values(values), n]).run();
+                return json(await dealSelectRow(DB, n));
             }
             const match = /^\/api\/(contacts|tasks)\/([^/]+)$/.exec(path);
             if (match) {
