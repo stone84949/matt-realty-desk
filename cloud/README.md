@@ -49,6 +49,60 @@ npm exec --yes --package=wrangler@4.145.0 -- wrangler d1 execute matt-realty-des
 npm exec --yes --package=wrangler@4.145.0 -- wrangler deploy --config cloud/wrangler.deploy.json
 ```
 
+## GitHub Actions auto-deploy
+
+Production deploys run automatically from `.github/workflows/deploy-cloudflare.yml`
+on every push to `main` (for example, when an approved PR is merged). Pull
+requests run only the secret-free verification workflow in
+`.github/workflows/ci.yml` (`node --test cloud/tests/*.test.mjs`,
+`python3 -m unittest discover -s tests`, and `node --check` on `cloud/**/*.mjs`
+and `static/*.js`) and never access deploy secrets.
+
+On `push` to `main` or manual `workflow_dispatch`, `deploy-cloudflare.yml` runs
+with `permissions: { contents: read }` and serialized concurrency
+(`cloudflare-deploy-main`, `cancel-in-progress: false`):
+
+1. `verify` runs the full Node test suite, Python test suite, and syntax checks.
+2. `deploy` (gated by `needs: verify`) checks that all 6 required secrets are
+   present, renders the gitignored temporary config `cloud/wrangler.ci.json` via
+   `node cloud/scripts/render-deploy-config.mjs cloud/wrangler.ci.json` (failing
+   closed on empty/placeholder values, non-HTTPS `ACCESS_ISSUER`,
+   `assets.run_worker_first !== true`, or `preview_urls !== false`), applies D1
+   migrations remotely, deploys the Worker and static assets with
+   `wrangler@4.145.0`, always removes `cloud/wrangler.ci.json` (`if: always()`),
+   and runs an anonymous Access smoke check asserting HTTP `302` redirects to
+   `ACCESS_ISSUER` (never `200`) for `/`, `/api/desk`, `/api/contacts`, and
+   `/api/export/contacts.csv`.
+
+Because this repository is public, workflows never print secret values, emails,
+account/database IDs, or Access redirect URLs to logs and never upload D1
+exports or contact data as artifacts.
+
+### Required GitHub repository secrets
+
+Configure all 6 secrets under **Settings -> Secrets and variables -> Actions**:
+
+- `CLOUDFLARE_API_TOKEN` — scoped Cloudflare API token (see scopes below).
+- `CLOUDFLARE_ACCOUNT_ID` — target Cloudflare account ID.
+- `CLOUDFLARE_D1_DATABASE_ID` — production D1 database UUID for `matt-realty-desk-demo` (never the all-zeros placeholder).
+- `ACCESS_ISSUER` — Cloudflare Access team URL (`https://<team>.cloudflareaccess.com`).
+- `ACCESS_AUDIENCE` — Cloudflare Access application audience (AUD) tag.
+- `ALLOWED_EMAILS` — comma-separated allowlisted email addresses.
+
+### Required Cloudflare API token scopes
+
+Create a dedicated least-privilege API token scoped to the target account with:
+
+- `Workers Scripts: Edit`
+- `D1: Edit`
+- `Account Settings: Read`
+
+### Manual deployment (`workflow_dispatch`)
+
+To re-run migrations, deploy, and run the Access smoke check on demand without a
+new commit, open **Actions -> Deploy Cloudflare Worker -> Run workflow** on the
+`main` branch (`workflow_dispatch`).
+
 ## Recovery and limitations
 
 The authenticated Back up action downloads schema-versioned JSON including all
