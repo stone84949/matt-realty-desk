@@ -113,8 +113,9 @@ jobs:
           if [ "$status" -eq 0 ]; then
             exit 0
           fi
-          if grep -Eq '(code:[[:space:]]*10000|"code":[[:space:]]*10000|\b10000\b)' "$tmp_log" && grep -qi 'Authentication error' "$tmp_log"; then
-            echo "::notice::Cloudflare API token lacks D1 management scope (code 10000); skipping CLI D1 migration because additive 0006-realtor-deals.sql auto-initializes via the Worker DB binding."
+          if { grep -Eq '(code:[[:space:]]*10000|"code":[[:space:]]*10000|\b10000\b)' "$tmp_log" && grep -qi 'Authentication error' "$tmp_log"; } \
+             || { grep -Eq '(code:[[:space:]]*7403|"code":[[:space:]]*7403|\b7403\b)' "$tmp_log" && grep -qi 'not authorized to access this service' "$tmp_log"; }; then
+            echo "::notice::Cloudflare API token lacks D1 management scope (code 10000/7403); skipping CLI D1 migration because additive 0006-realtor-deals.sql auto-initializes via the Worker DB binding."
             exit 0
           fi
           exit "$status"
